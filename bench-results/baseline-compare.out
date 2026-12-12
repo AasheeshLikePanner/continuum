@@ -1,0 +1,42 @@
+
+=== baseline ===
+drain request failed: Remote end closed connection without response
+{
+ "tag": "baseline",
+ "conns": 100000,
+ "shards": 4,
+ "measured_s": 60.002,
+ "client_msgs_per_s": 100019.48965440226,
+ "client_acked_per_s": 100018.33968403137,
+ "server_frames_per_s": 99951.65806875659,
+ "server_cpu_cores": 1.569,
+ "server_rss_bytes": 1432088576,
+ "server_fds": 100008,
+ "server_goroutines": null,
+ "violations": 0,
+ "clean_ends": 100000,
+ "established": 100000,
+ "final_fds": null
+}
+
+=== continuum-noupgrade ===
+{
+ "tag": "continuum-noupgrade",
+ "conns": 100000,
+ "shards": 4,
+ "measured_s": 60.002,
+ "client_msgs_per_s": 100000.25022137782,
+ "client_acked_per_s": 100000.13355826911,
+ "server_frames_per_s": 100000.20022290265,
+ "server_cpu_cores": 1.066,
+ "server_rss_bytes": 71245824,
+ "server_fds": 100021,
+ "server_goroutines": 11,
+ "violations": 0,
+ "clean_ends": 100000,
+ "established": 100000,
+ "final_fds": 18
+}
+baseline: acked/s=100018 server cpu=1.569 cores rss=1432088576 violations=0
+continuum-noupgrade: acked/s=100000 server cpu=1.066 cores rss=71245824 violations=0
+BASELINE EXIT=0

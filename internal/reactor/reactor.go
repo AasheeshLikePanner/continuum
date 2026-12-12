@@ -1,0 +1,834 @@
+package reactor
+
+import (
+	"container/heap"
+	"errors"
+	"fmt"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"golang.org/x/sys/unix"
+
+	"github.com/aasheesh/continuum/internal/session"
+	"github.com/aasheesh/continuum/internal/telemetry"
+)
+
+const (
+	// default opaque socket identity option (SO_COOKIE is 57 on Linux).
+	soCookie = 57
+
+	epollEvents = unix.EPOLLIN | unix.EPOLLRDHUP | unix.EPOLLET
+)
+
+// Config is immutable after a reactor starts.
+type Config struct {
+	ID             int
+	Build          string
+	PID            uint32
+	Incarnation    uint32
+	SnapshotVersion uint16
+
+	IntervalNanos int64
+	PayloadBytes  int
+
+	MaxOut          int
+	OutHigh         int
+	GlobalQueuedMax int64
+
+	ReadBudget  int
+	WriteBudget int
+	MaxFrames   int
+	ScratchSize int
+}
+
+func (c *Config) defaults() {
+	if c.IntervalNanos <= 0 {
+		c.IntervalNanos = int64(time.Second)
+	}
+	if c.PayloadBytes <= 0 || c.PayloadBytes > 16*1024 {
+		c.PayloadBytes = 128
+	}
+	if c.MaxOut <= 0 {
+		c.MaxOut = 64 * 1024
+	}
+	if c.OutHigh <= 0 || c.OutHigh >= c.MaxOut {
+		c.OutHigh = c.MaxOut * 3 / 4
+	}
+	if c.GlobalQueuedMax <= 0 {
+		c.GlobalQueuedMax = 256 << 20
+	}
+	if c.ReadBudget <= 0 {
+		c.ReadBudget = 256 << 10
+	}
+	if c.WriteBudget <= 0 {
+		c.WriteBudget = 256 << 10
+	}
+	if c.MaxFrames <= 0 {
+		c.MaxFrames = 512
+	}
+	if c.ScratchSize < 32*1024 {
+		c.ScratchSize = 64 * 1024
+	}
+	if c.SnapshotVersion == 0 {
+		c.SnapshotVersion = session.SnapshotVersion
+	}
+}
+
+// Reactor owns a set of sessions and the only epoll instance that may perform
+// their I/O. Runtime state is deliberately not exported: callers can add,
+// quiesce, adopt, drain and count sessions, but cannot touch an fd.
+type Reactor struct {
+	cfg   Config
+	epfd  int
+	wakeFD int
+	stats *telemetry.Server
+
+	cmds     chan command
+	stop     atomic.Bool
+	started  chan struct{}
+	done     chan struct{}
+	loopErr  atomic.Value // error
+
+	sessions  map[uint32]*Session
+	freeSlots []uint32
+	nextSlot  uint32
+	nextGen   uint32
+
+	ready     []uint32
+	readyHead int
+	timers    timerHeap
+	// budgetPaused holds sessions whose reads were stopped by the global
+	// queued-bytes budget. Edge-triggered epoll will not report the bytes that
+	// are already buffered again, so these sessions must be re-armed when the
+	// budget recovers or their pending input (and its ACK) waits forever.
+	budgetPaused []uint32
+
+	scratch  []byte
+	frameBuf []byte
+
+	active atomic.Int64
+}
+
+type commandKind uint8
+
+const (
+	cmdAddBatch commandKind = iota + 1
+	cmdQuiesce
+	cmdAdopt
+	cmdRestore
+	cmdDrain
+	cmdStop
+	cmdBarrier
+	cmdView
+)
+
+type command struct {
+	kind commandKind
+
+	add     []NewConn
+	adopt   []Adopted
+	n       int
+	maxSize int
+
+	reply chan any
+}
+
+// NewConn is a freshly accepted socket being admitted to a reactor.
+type NewConn struct {
+	FD        int
+	SessionID uint64
+	ClientID  [16]byte
+}
+
+type quiesceResult struct {
+	prepared []Prepared
+	active   int
+	err      error
+}
+
+// View is a consistent snapshot of reactor-local workload.
+type View struct {
+	ID     int
+	Active int64
+	Ready  int
+	Timers int
+}
+
+func New(cfg Config, stats *telemetry.Server) (*Reactor, error) {
+	cfg.defaults()
+	epfd, err := unix.EpollCreate1(unix.EPOLL_CLOEXEC)
+	if err != nil {
+		return nil, fmt.Errorf("reactor %d: epoll_create1: %w", cfg.ID, err)
+	}
+	wakeFD, err := unix.Eventfd(0, unix.EFD_NONBLOCK|unix.EFD_CLOEXEC)
+	if err != nil {
+		unix.Close(epfd)
+		return nil, fmt.Errorf("reactor %d: eventfd: %w", cfg.ID, err)
+	}
+	ev := unix.EpollEvent{Events: unix.EPOLLIN, Fd: int32(makeToken(tokenKindWake, uint32(cfg.ID), 1))}
+	if err := unix.EpollCtl(epfd, unix.EPOLL_CTL_ADD, wakeFD, &ev); err != nil {
+		unix.Close(wakeFD)
+		unix.Close(epfd)
+		return nil, fmt.Errorf("reactor %d: register wake: %w", cfg.ID, err)
+	}
+	r := &Reactor{
+		cfg:      cfg,
+		epfd:     epfd,
+		wakeFD:   wakeFD,
+		stats:    stats,
+		cmds:     make(chan command, 2048),
+		started:  make(chan struct{}),
+		done:     make(chan struct{}),
+		sessions: make(map[uint32]*Session, 1024),
+		nextGen:  1,
+		scratch:  make([]byte, cfg.ScratchSize),
+		frameBuf: make([]byte, 0, protocolFrameCap(cfg)),
+	}
+	return r, nil
+}
+
+func protocolFrameCap(cfg Config) int { return 28 + cfg.PayloadBytes }
+
+// Start launches the locked reactor thread.
+func (r *Reactor) Start() {
+	go func() {
+		// LockOSThread is intentional: epoll ownership and session mutation
+		// remain on one OS thread, which makes fd lifecycle reasoning local.
+		// The goroutine may still be rescheduled by the Go runtime after the
+		// syscall returns, but it is the only goroutine that ever executes
+		// Reactor.session code.
+		_ = unix.SetNonblock(r.wakeFD, true)
+		close(r.started)
+		r.loop()
+		close(r.done)
+	}()
+	<-r.started
+}
+
+func (r *Reactor) loop() {
+	events := make([]unix.EpollEvent, 512)
+	for {
+		r.drainCommands()
+		if r.stop.Load() {
+			r.shutdown()
+			return
+		}
+		now := monoNow()
+		r.runTimers(now, 512)
+		r.processReady(1024)
+		r.resumeBudgetPaused()
+
+		timeout := r.computeTimeout()
+		n, err := unix.EpollWait(r.epfd, events, timeout)
+		if err != nil {
+			if err == unix.EINTR {
+				continue
+			}
+			r.loopErr.Store(err)
+			r.shutdown()
+			return
+		}
+		for i := 0; i < n; i++ {
+			r.dispatch(events[i])
+		}
+	}
+}
+
+func (r *Reactor) computeTimeout() int {
+	if r.readyHead < len(r.ready) {
+		return 0
+	}
+	if len(r.budgetPaused) > 0 {
+		// Re-check the global budget soon; this is the only wakeup source for
+		// a session paused before it read the socket.
+		return 1
+	}
+	if len(r.timers) > 0 {
+		d := r.timers[0].State.NextSendAt - monoNow()
+		if d <= 0 {
+			return 0
+		}
+		ms := int((d + int64(time.Millisecond) - 1) / int64(time.Millisecond))
+		if ms > 1000 {
+			ms = 1000
+		}
+		return ms
+	}
+	return -1
+}
+
+func (r *Reactor) wake() {
+	var one [8]byte
+	one[0] = 1
+	_, _ = unix.Write(r.wakeFD, one[:])
+}
+
+// pauseForBudget stops reading a session while the global queued-bytes budget
+// is exhausted and remembers it, so the reactor can resume it later.
+func (r *Reactor) pauseForBudget(s *Session) {
+	s.readPaused = true
+	if s.budgetPaused {
+		return
+	}
+	s.budgetPaused = true
+	r.budgetPaused = append(r.budgetPaused, s.token)
+	r.stats.Counters.ReadBudgetPauses.Add(1)
+}
+
+// resumeBudgetPaused re-arms sessions paused by the global budget once it has
+// recovered to half. It runs in the reactor loop only.
+func (r *Reactor) resumeBudgetPaused() {
+	if len(r.budgetPaused) == 0 {
+		return
+	}
+	if r.stats.Counters.QueuedBytes.Load() > r.cfg.GlobalQueuedMax/2 {
+		return
+	}
+	paused := r.budgetPaused
+	r.budgetPaused = nil
+	for _, tok := range paused {
+		s, ok := r.sessions[tokenSlot(tok)]
+		if !ok || s.token != tok || s.closed || s.removed || !s.budgetPaused {
+			continue
+		}
+		s.budgetPaused = false
+		s.readPaused = false
+		r.enqueueReady(s)
+	}
+}
+
+func (r *Reactor) drainCommands() {
+	for {
+		select {
+		case c := <-r.cmds:
+			r.apply(c)
+		default:
+			return
+		}
+	}
+}
+
+func (r *Reactor) apply(c command) {
+	switch c.kind {
+	case cmdAddBatch:
+		for i := range c.add {
+			nc := c.add[i]
+			if err := r.addSession(nc); err != nil {
+				r.stats.Counters.ProtocolErrors.Add(1)
+				_ = closeFD(nc.FD)
+			}
+		}
+	case cmdQuiesce:
+		res := r.quiesce(c.n, c.maxSize)
+		c.reply <- res
+	case cmdAdopt:
+		err := r.adoptBatch(c.adopt)
+		c.reply <- err
+	case cmdRestore:
+		err := r.restore(c.adopt)
+		c.reply <- err
+	case cmdDrain:
+		n := 0
+		for _, s := range r.sessions {
+			if s.draining {
+				continue
+			}
+			s.draining = true
+			s.State.SetFlag(session.FlagDrain, true)
+			r.timers.remove(s)
+			s.clearReady()
+			r.maybeFinalize(s)
+			n++
+		}
+		c.reply <- n
+	case cmdStop:
+		r.stop.Store(true)
+		close(c.reply)
+		r.wake()
+	case cmdBarrier:
+		c.reply <- r.active.Load()
+	case cmdView:
+		c.reply <- View{ID: r.cfg.ID, Active: r.active.Load(), Ready: len(r.ready) - r.readyHead, Timers: len(r.timers)}
+	}
+}
+
+func (r *Reactor) dispatch(ev unix.EpollEvent) {
+	switch tokenKind(uint32(ev.Fd)) {
+	case tokenKindWake:
+		var buf [8]byte
+		for {
+			if _, err := unix.Read(r.wakeFD, buf[:]); err != nil {
+				break
+			}
+		}
+		return
+	case tokenKindSession:
+		slot := tokenSlot(uint32(ev.Fd))
+		s, ok := r.sessions[slot]
+		if !ok || s.token != uint32(ev.Fd) {
+			return // stale event from a previous registration
+		}
+		if s.removed || s.closed {
+			return
+		}
+		if ev.Events&(unix.EPOLLERR|unix.EPOLLHUP) != 0 && ev.Events&unix.EPOLLIN == 0 {
+			// Attempt to drain a final chunk first; read errors report the
+			// real failure and avoid treating a half-close as a reset.
+			r.readSession(s)
+			if !s.closed && ev.Events&unix.EPOLLOUT != 0 {
+				r.writeSession(s)
+			}
+			if !s.closed {
+				r.closeSession(s, "epoll hup/error")
+			}
+			return
+		}
+		if ev.Events&unix.EPOLLOUT != 0 {
+			r.writeSession(s)
+			if s.closed {
+				return
+			}
+		}
+		if ev.Events&(unix.EPOLLIN|unix.EPOLLRDHUP) != 0 {
+			r.readSession(s)
+			if s.closed {
+				return
+			}
+		}
+	}
+}
+
+func (r *Reactor) shutdown() {
+	for _, s := range r.sessions {
+		r.closeSession(s, "reactor shutdown")
+	}
+	unix.Close(r.wakeFD)
+	unix.Close(r.epfd)
+}
+
+func (r *Reactor) runTimers(now int64, budget int) {
+	for budget > 0 && len(r.timers) > 0 {
+		s := r.timers[0]
+		if s.State.NextSendAt > now {
+			return
+		}
+		heap.Pop(&r.timers)
+		if s.closed || s.removed || s.draining || s.State.Drain() {
+			continue
+		}
+		if !s.State.Welcomed() {
+			continue
+		}
+		r.generateData(s, now)
+		budget--
+	}
+}
+
+func (r *Reactor) processReady(budget int) {
+	for budget > 0 && r.readyHead < len(r.ready) {
+		tok := r.ready[r.readyHead]
+		r.ready[r.readyHead] = 0
+		r.readyHead++
+		budget--
+		slot := tokenSlot(tok)
+		s, ok := r.sessions[slot]
+		if !ok || s.token != tok || s.closed || s.removed {
+			continue
+		}
+		s.queued = false
+		r.service(s)
+	}
+	if r.readyHead == len(r.ready) {
+		r.ready = r.ready[:0]
+		r.readyHead = 0
+	} else if r.readyHead > 1024 && r.readyHead*2 > len(r.ready) {
+		copy(r.ready, r.ready[r.readyHead:])
+		r.ready = r.ready[:len(r.ready)-r.readyHead]
+		r.readyHead = 0
+	}
+}
+
+func (r *Reactor) enqueueReady(s *Session) {
+	if s.queued || s.closed || s.removed {
+		return
+	}
+	s.queued = true
+	r.ready = append(r.ready, s.token)
+}
+
+// service performs one bounded unit of read and write work. The caller owns
+// dispatch; this method never blocks on IPC.
+func (r *Reactor) service(s *Session) {
+	if s.State.Out != nil {
+		r.writeSession(s)
+		if s.closed {
+			return
+		}
+	}
+	r.readSession(s)
+	if s.closed {
+		return
+	}
+	if s.State.PendingAck() {
+		r.flushAck(s)
+	}
+	if s.State.Out != nil {
+		r.writeSession(s)
+	}
+	r.maybeSendMigrated(s)
+	r.maybeFinalize(s)
+}
+
+func (r *Reactor) readSession(s *Session) {
+	if s.closed || s.removed {
+		return
+	}
+	if r.stats.Counters.QueuedBytes.Load() > r.cfg.GlobalQueuedMax {
+		// Global memory pressure: leave unread data in the kernel. TCP
+		// backpressure propagates to the sender. Edge-triggered epoll will not
+		// report those buffered bytes again, so the reactor must resume this
+		// session when the budget recovers.
+		r.pauseForBudget(s)
+		return
+	}
+	budget := r.cfg.ReadBudget
+	frames := 0
+	for budget > 0 && frames < r.cfg.MaxFrames {
+		n, err := unix.Read(s.fd, r.scratch)
+		if n > 0 {
+			s.lastRecvAt = monoNow()
+			r.stats.Counters.BytesIn.Add(int64(n))
+			budget -= n
+			frames += 1 + n/128
+			if e := r.consume(s, r.scratch[:n]); e != nil {
+				r.protocolClose(s, e)
+				return
+			}
+			if s.closed || s.removed {
+				return
+			}
+			if s.State.Out != nil && len(s.State.Out) >= r.cfg.OutHigh {
+				s.readPaused = true
+				break
+			}
+			continue
+		}
+		if n == 0 {
+			r.peerEOF(s)
+			return
+		}
+		if err == unix.EAGAIN || err == unix.EWOULDBLOCK {
+			break
+		}
+		if err == unix.EINTR {
+			continue
+		}
+		r.closeSession(s, fmt.Sprintf("read: %v", err))
+		return
+	}
+	if budget <= 0 || frames >= r.cfg.MaxFrames {
+		r.stats.Counters.Requeues.Add(1)
+		r.enqueueReady(s)
+	}
+	if !s.closed && !s.removed && s.State.PendingAck() {
+		r.flushAck(s)
+	}
+}
+
+func (r *Reactor) writeSession(s *Session) {
+	if s.closed || s.removed || s.State.Out == nil {
+		return
+	}
+	budget := r.cfg.WriteBudget
+	for len(s.State.Out) > 0 && budget > 0 {
+		n, err := unix.Write(s.fd, s.State.Out)
+		if n > 0 {
+			budget -= n
+			r.stats.Counters.BytesOut.Add(int64(n))
+			r.stats.Counters.QueuedBytes.Add(-int64(n))
+			s.State.Out = s.State.Out[n:]
+		}
+		if err != nil {
+			if err == unix.EAGAIN || err == unix.EWOULDBLOCK {
+				r.enableWrite(s)
+				break
+			}
+			if err == unix.EINTR {
+				continue
+			}
+			r.closeSession(s, fmt.Sprintf("write: %v", err))
+			return
+		}
+	}
+	if len(s.State.Out) == 0 {
+		s.State.Out = nil
+		r.disableWrite(s)
+		if s.readPaused && (s.State.Out == nil || len(s.State.Out) < r.cfg.OutHigh/2) {
+			s.readPaused = false
+			r.enqueueReady(s)
+		}
+		s.clearMigratedNeed()
+		r.maybeSendMigrated(s)
+		r.maybeFinalize(s)
+		return
+	}
+	if budget <= 0 {
+		r.stats.Counters.Requeues.Add(1)
+		r.enqueueReady(s)
+	}
+}
+
+func (r *Reactor) addSession(nc NewConn) error {
+	if nc.FD < 0 {
+		return errors.New("negative fd")
+	}
+	slot, gen, tok := r.allocSlot()
+	s := &Session{
+		State:      session.New(nc.SessionID, uint64(r.cfg.IntervalNanos), uint32(r.cfg.PayloadBytes)),
+		fd:         nc.FD,
+		slot:       slot,
+		gen:        gen,
+		token:      tok,
+		timerIndex: -1,
+	}
+	s.State.ClientID = nc.ClientID
+	cookie, err := unix.GetsockoptUint64(nc.FD, unix.SOL_SOCKET, soCookie)
+	if err == nil {
+		s.cookie = cookie
+	}
+	if err := r.addEpoll(s); err != nil {
+		_ = unix.Close(nc.FD)
+		r.freeSlot(slot)
+		return err
+	}
+	r.sessions[slot] = s
+	r.active.Add(1)
+	r.stats.Counters.Accepted.Add(1)
+	r.stats.Counters.Active.Add(1)
+	r.enqueueReady(s)
+	return nil
+}
+
+func (r *Reactor) allocSlot() (uint32, uint32, uint32) {
+	for {
+		var slot uint32
+		if n := len(r.freeSlots); n > 0 {
+			slot = r.freeSlots[n-1]
+			r.freeSlots = r.freeSlots[:n-1]
+		} else {
+			if r.nextSlot >= maxSlots {
+				panic("continuum: slot space exhausted")
+			}
+			slot = r.nextSlot
+			r.nextSlot++
+		}
+		gen := r.nextGen
+		r.nextGen++
+		if r.nextGen == 0 {
+			r.nextGen = 1
+		}
+		if gen == 0 {
+			continue
+		}
+		return slot, gen, makeToken(tokenKindSession, slot, gen)
+	}
+}
+
+func (r *Reactor) freeSlot(slot uint32) { r.freeSlots = append(r.freeSlots, slot) }
+
+func (r *Reactor) addEpoll(s *Session) error {
+	ev := unix.EpollEvent{Events: epollEvents, Fd: int32(s.token)}
+	return unix.EpollCtl(r.epfd, unix.EPOLL_CTL_ADD, s.fd, &ev)
+}
+
+func (r *Reactor) enableWrite(s *Session) {
+	if s.epollOut || s.closed || s.removed {
+		return
+	}
+	s.epollOut = true
+	r.modEpoll(s, epollEvents|unix.EPOLLOUT)
+}
+
+func (r *Reactor) disableWrite(s *Session) {
+	if !s.epollOut || s.closed || s.removed {
+		return
+	}
+	s.epollOut = false
+	r.modEpoll(s, epollEvents)
+}
+
+func (r *Reactor) modEpoll(s *Session, events uint32) {
+	ev := unix.EpollEvent{Events: events, Fd: int32(s.token)}
+	_ = unix.EpollCtl(r.epfd, unix.EPOLL_CTL_MOD, s.fd, &ev)
+}
+
+// closeKind maps the internal close reason prefixes to a counted category. The
+// reasons are literals in this package, so the prefix is stable.
+func closeKind(reason string) string {
+	switch {
+	case strings.HasPrefix(reason, "protocol:"):
+		return "protocol"
+	case strings.HasPrefix(reason, "read:"):
+		return "read_error"
+	case strings.HasPrefix(reason, "write:"):
+		return "write_error"
+	case strings.HasPrefix(reason, "write frame:"):
+		return "write_error"
+	case strings.HasPrefix(reason, "epoll"):
+		return "epoll"
+	case reason == "peer half-closed and flushed":
+		return "peer_eof"
+	case reason == "drained":
+		return "drain"
+	case strings.Contains(reason, "shutdown"):
+		return "shutdown"
+	case strings.Contains(reason, "adoption"):
+		return "adopt"
+	default:
+		return "other"
+	}
+}
+
+func (r *Reactor) closeSession(s *Session, reason string) {
+	if s.closed {
+		return
+	}
+	s.closed = true
+	s.budgetPaused = false
+	r.stats.Counters.CountClose(closeKind(reason))
+	if _, ok := r.sessions[s.slot]; ok {
+		delete(r.sessions, s.slot)
+		_ = unix.EpollCtl(r.epfd, unix.EPOLL_CTL_DEL, s.fd, nil)
+		r.active.Add(-1)
+		r.stats.Counters.Active.Add(-1)
+		r.stats.Counters.Closed.Add(1)
+		r.freeSlot(s.slot)
+	}
+	r.timers.remove(s)
+	if s.State.Out != nil {
+		r.stats.Counters.QueuedBytes.Add(-int64(len(s.State.Out)))
+		s.State.Out = nil
+	}
+	s.queued = false
+	if s.fd >= 0 {
+		_ = closeFD(s.fd)
+		s.fd = -1
+	}
+}
+
+func (r *Reactor) protocolClose(s *Session, err error) {
+	r.stats.Counters.ProtocolErrors.Add(1)
+	if err == protocolErrDigest {
+		r.stats.Counters.DigestErrors.Add(1)
+	}
+	r.closeSession(s, err.Error())
+}
+
+// Public operations.
+
+func (r *Reactor) AddBatch(conns []NewConn) {
+	// The acceptor reuses its per-reactor slice after this call. Take a copy so
+	// a queued command cannot observe fds from a later accept batch.
+	owned := make([]NewConn, len(conns))
+	copy(owned, conns)
+	c := command{kind: cmdAddBatch, add: owned}
+	select {
+	case r.cmds <- c:
+	default:
+		// The channel is bounded so a stalled reactor applies accept
+		// backpressure instead of unbounded memory growth.
+		r.cmds <- c
+	}
+	r.wake()
+}
+
+func (r *Reactor) Quiesce(n, maxBytes int) ([]Prepared, int, error) {
+	reply := make(chan any, 1)
+	r.cmds <- command{kind: cmdQuiesce, n: n, maxSize: maxBytes, reply: reply}
+	r.wake()
+	res := (<-reply).(quiesceResult)
+	return res.prepared, res.active, res.err
+}
+
+func (r *Reactor) Adopt(batch []Adopted) error {
+	reply := make(chan any, 1)
+	r.cmds <- command{kind: cmdAdopt, adopt: batch, reply: reply}
+	r.wake()
+	v := <-reply
+	if v == nil {
+		return nil
+	}
+	return v.(error)
+}
+
+// Restore reinstates snapshots after a pre-commit abort. Only valid before the
+// coordinator has sent COMMIT; the generation is unchanged.
+func (r *Reactor) Restore(batch []Adopted) error {
+	reply := make(chan any, 1)
+	r.cmds <- command{kind: cmdRestore, adopt: batch, reply: reply}
+	r.wake()
+	v := <-reply
+	if v == nil {
+		return nil
+	}
+	return v.(error)
+}
+
+func (r *Reactor) Drain() int {
+	reply := make(chan any, 1)
+	r.cmds <- command{kind: cmdDrain, reply: reply}
+	r.wake()
+	return (<-reply).(int)
+}
+
+// Barrier orders all commands already enqueued for this reactor. It is used
+// after listener detach to make sure no accepted fd is still in flight.
+func (r *Reactor) Barrier() int64 {
+	reply := make(chan any, 1)
+	r.cmds <- command{kind: cmdBarrier, reply: reply}
+	r.wake()
+	return (<-reply).(int64)
+}
+
+func (r *Reactor) View() View {
+	reply := make(chan any, 1)
+	r.cmds <- command{kind: cmdView, reply: reply}
+	r.wake()
+	return (<-reply).(View)
+}
+
+func (r *Reactor) Active() int64 { return r.active.Load() }
+
+// ID returns the reactor index chosen at construction.
+func (r *Reactor) ID() int { return r.cfg.ID }
+
+func (r *Reactor) Stop() error {
+	reply := make(chan any, 1)
+	r.cmds <- command{kind: cmdStop, reply: reply}
+	r.wake()
+	<-reply
+	<-r.done
+	if e, ok := r.loopErr.Load().(error); ok && e != nil {
+		return e
+	}
+	return nil
+}
+
+func closeFD(fd int) error {
+	if fd < 0 {
+		return nil
+	}
+	return unix.Close(fd)
+}
+
+// monoNow returns CLOCK_MONOTONIC nanoseconds. Every process on the host
+// shares this clock, so a snapshot's NextSendAt remains meaningful after a
+// process handoff.
+func monoNow() int64 {
+	var ts unix.Timespec
+	if err := unix.ClockGettime(unix.CLOCK_MONOTONIC, &ts); err != nil {
+		return time.Now().UnixNano()
+	}
+	return ts.Nano()
+}

@@ -1,0 +1,120 @@
+{
+ "started_at": "2026-12-12T15:21:21Z",
+ "scenarios": [
+  {
+   "name": "clean-abort",
+   "passed": true,
+   "checks": {
+    "upgrade_rejected_or_failed": true,
+    "owner_unchanged": true,
+    "not_degraded": true,
+    "all_sessions_active": true,
+    "nothing_quiescing": true,
+    "no_ambiguous_migration": true,
+    "abort_recorded": true,
+    "zero_client_violations": true,
+    "all_clean_ends": true
+   },
+   "detail": {
+    "owner_pid": 18381,
+    "upgrade_error": "migration: await prepared: read unixpacket /tmp/continuum-18381/control.sock->@: EOF",
+    "active_after_abort": 2000,
+    "loadgen_violations": 0,
+    "loadgen_clean": 2000,
+    "expected": "successor dies before PREPARE reply; owner restores every session with zero loss"
+   }
+  },
+  {
+   "name": "successor-dies-prepared",
+   "passed": true,
+   "checks": {
+    "upgrade_failed": true,
+    "owner_still_serving": true,
+    "state_matches_stage": true,
+    "ambiguity_matches_stage": true,
+    "nothing_left_quiescing": true,
+    "loss_is_exactly_one_batch": true,
+    "survivors_traffic_continues": true,
+    "lost_connections_are_reported": true,
+    "remaining_connections_clean": true
+   },
+   "detail": {
+    "owner_pid": 18418,
+    "upgrade_error": "migration: await active: read unixpacket /tmp/continuum-18418/control.sock->@: recvmsg: connection reset by peer",
+    "active_after_crash": 1936,
+    "lost_connections": 64,
+    "migration_ambiguous": 64,
+    "loadgen_violations": 64,
+    "loadgen_clean": 1936,
+    "expected": "successor dies at prepared; fail closed, at most one committed batch lost, predecessor keeps serving the rest"
+   }
+  },
+  {
+   "name": "successor-dies-active",
+   "passed": true,
+   "checks": {
+    "upgrade_failed": true,
+    "owner_still_serving": true,
+    "state_matches_stage": true,
+    "ambiguity_matches_stage": true,
+    "nothing_left_quiescing": true,
+    "loss_is_exactly_one_batch": true,
+    "survivors_traffic_continues": true,
+    "lost_connections_are_reported": true,
+    "remaining_connections_clean": true
+   },
+   "detail": {
+    "owner_pid": 18457,
+    "upgrade_error": "migration: send prepare: send type 4: write unixpacket /tmp/continuum-18457/control.sock: sendmsg: broken pipe",
+    "active_after_crash": 1936,
+    "lost_connections": 64,
+    "migration_ambiguous": 0,
+    "loadgen_violations": 64,
+    "loadgen_clean": 1936,
+    "expected": "successor dies at active; fail closed, at most one committed batch lost, predecessor keeps serving the rest"
+   }
+  },
+  {
+   "name": "owner-sigkill-mid-upgrade",
+   "passed": true,
+   "checks": {
+    "owner_dead": true,
+    "successor_dead": true,
+    "fresh_server_serves": true,
+    "killed_run_connections_lost": true
+   },
+   "detail": {
+    "owner_pid": 18496,
+    "successor_pid": 18523,
+    "killed_phase": "preparing",
+    "killed_run_violations": 28801,
+    "recovery_clean": 100,
+    "expected": "SIGKILL loses live connections, but no process retains ownership and a fresh server recovers the ports"
+   }
+  },
+  {
+   "name": "duplicate-upgrade-and-drain",
+   "passed": true,
+   "checks": {
+    "first_upgrade_accepted": true,
+    "second_upgrade_rejected": true,
+    "drain_during_upgrade_rejected": true,
+    "upgrade_completed": true,
+    "all_clean": true
+   },
+   "detail": {
+    "first_status": 202,
+    "second_status": 409,
+    "drain_status": 409,
+    "second_body": "{\"accepted\":false,\"error\":\"upgrade already in progress\"}\n",
+    "drain_body": "{\"draining\":false,\"error\":\"cannot drain during an upgrade\"}\n",
+    "old_pid": 18556,
+    "new_pid": 18582,
+    "loadgen_clean": 10000,
+    "expected": "concurrent upgrade and drain are refused; the accepted upgrade still completes with zero loss"
+   }
+  }
+ ],
+ "ended_at": "2026-12-12T15:25:01Z",
+ "all_pass": true
+}

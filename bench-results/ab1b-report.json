@@ -1,0 +1,3449 @@
+{
+  "config": {
+    "connect_rate": 2000,
+    "conns": 100000,
+    "duration": "1m0s",
+    "interval": "1s",
+    "loadgen_cpus": "",
+    "loadgen_shards": 1,
+    "measure_start": "2026-12-12T14:20:32.555451172Z",
+    "payload": 128,
+    "rate": 1,
+    "reactors": 4,
+    "server_cpus": "",
+    "upgrades": 0,
+    "warmup": "10s"
+  },
+  "started_at": "2026-12-12T14:19:31.993917797Z",
+  "ended_at": "2026-12-12T14:21:33.995818965Z",
+  "server_bin": "/work/bin/continuum",
+  "loadgen_bin": "/work/bin/loadgen",
+  "upgrades": null,
+  "samples": [
+    {
+      "t": "2026-12-12T14:20:33.327091673Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 3676938,
+      "acked": 3608303,
+      "received": 3608304,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:20:34.51917534Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 3791112,
+      "acked": 3727561,
+      "received": 3727564,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:20:35.657107007Z",
+      "owner_pid": 15820,
+      "migration_phase": "",
+      "active": 100000,
+      "sent": 3891277,
+      "acked": 3840924,
+      "received": 3840925,
+      "rss_bytes": 67473408,
+      "fds": 100021
+    },
+    {
+      "t": "2026-12-12T14:20:37.5532403Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 4038499,
+      "acked": 4030654,
+      "received": 4030657,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:20:38.136058508Z",
+      "owner_pid": 15820,
+      "migration_phase": "",
+      "active": 100000,
+      "sent": 4089364,
+      "acked": 4089346,
+      "received": 4089377,
+      "rss_bytes": 70742016,
+      "fds": 100021
+    },
+    {
+      "t": "2026-12-12T14:20:38.686739217Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 4143925,
+      "acked": 4143892,
+      "received": 4144152,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:20:39.1890713Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 4194640,
+      "acked": 4194640,
+      "received": 4194642,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:20:39.689325551Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 4244170,
+      "acked": 4244046,
+      "received": 4244342,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:20:40.191217218Z",
+      "owner_pid": 15820,
+      "migration_phase": "",
+      "active": 100000,
+      "sent": 4294824,
+      "acked": 4294808,
+      "received": 4294811,
+      "rss_bytes": 70397952,
+      "fds": 100021
+    },
+    {
+      "t": "2026-12-12T14:20:40.722086218Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 4347880,
+      "acked": 4347880,
+      "received": 4347953,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:20:41.223263385Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 4398157,
+      "acked": 4398114,
+      "received": 4398154,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:20:41.726150302Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 4448355,
+      "acked": 4448352,
+      "received": 4448355,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:20:42.228318969Z",
+      "owner_pid": 15820,
+      "migration_phase": "",
+      "active": 100000,
+      "sent": 4498579,
+      "acked": 4498561,
+      "received": 4498572,
+      "rss_bytes": 68091904,
+      "fds": 100021
+    },
+    {
+      "t": "2026-12-12T14:20:42.765505969Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 4552283,
+      "acked": 4552280,
+      "received": 4552292,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:20:43.267087969Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 4602480,
+      "acked": 4602432,
+      "received": 4602473,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:20:43.770611094Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 4652714,
+      "acked": 4652693,
+      "received": 4652770,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:20:44.272801678Z",
+      "owner_pid": 15820,
+      "migration_phase": "",
+      "active": 100000,
+      "sent": 4707640,
+      "acked": 4702532,
+      "received": 4702646,
+      "rss_bytes": 71966720,
+      "fds": 100021
+    },
+    {
+      "t": "2026-12-12T14:20:44.874075595Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 4763123,
+      "acked": 4763010,
+      "received": 4763119,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:20:45.376114137Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 4813209,
+      "acked": 4813163,
+      "received": 4813243,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:20:45.878042095Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 4863519,
+      "acked": 4863503,
+      "received": 4863516,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:20:46.380098762Z",
+      "owner_pid": 15820,
+      "migration_phase": "",
+      "active": 100000,
+      "sent": 4913624,
+      "acked": 4913609,
+      "received": 4913695,
+      "rss_bytes": 69869568,
+      "fds": 100021
+    },
+    {
+      "t": "2026-12-12T14:20:46.918301429Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 4967645,
+      "acked": 4967534,
+      "received": 4967559,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:20:47.421258804Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 5017720,
+      "acked": 5017720,
+      "received": 5017747,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:20:47.923263888Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 5067973,
+      "acked": 5067957,
+      "received": 5067968,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:20:48.425141305Z",
+      "owner_pid": 15820,
+      "migration_phase": "",
+      "active": 100000,
+      "sent": 5118153,
+      "acked": 5118002,
+      "received": 5118087,
+      "rss_bytes": 71114752,
+      "fds": 100021
+    },
+    {
+      "t": "2026-12-12T14:20:48.955198222Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 5171246,
+      "acked": 5171206,
+      "received": 5171226,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:20:49.456367597Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 5221310,
+      "acked": 5221260,
+      "received": 5221296,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:20:49.957509208Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 5271474,
+      "acked": 5271382,
+      "received": 5271447,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:20:50.459573667Z",
+      "owner_pid": 15820,
+      "migration_phase": "",
+      "active": 100000,
+      "sent": 5321667,
+      "acked": 5321636,
+      "received": 5321644,
+      "rss_bytes": 70033408,
+      "fds": 100021
+    },
+    {
+      "t": "2026-12-12T14:20:50.993123542Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 5374919,
+      "acked": 5374851,
+      "received": 5374900,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:20:51.494444459Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 5425119,
+      "acked": 5425077,
+      "received": 5425133,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:20:51.996426417Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 5481249,
+      "acked": 5475152,
+      "received": 5475152,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:20:52.561736459Z",
+      "owner_pid": 15820,
+      "migration_phase": "",
+      "active": 100000,
+      "sent": 5531598,
+      "acked": 5531560,
+      "received": 5531676,
+      "rss_bytes": 71544832,
+      "fds": 100021
+    },
+    {
+      "t": "2026-12-12T14:20:53.106501834Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 5586384,
+      "acked": 5586358,
+      "received": 5586418,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:20:53.608658876Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 5636195,
+      "acked": 5636195,
+      "received": 5636211,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:20:54.110472293Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 5686841,
+      "acked": 5686821,
+      "received": 5686845,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:20:54.612460627Z",
+      "owner_pid": 15820,
+      "migration_phase": "",
+      "active": 100000,
+      "sent": 5736581,
+      "acked": 5736566,
+      "received": 5736659,
+      "rss_bytes": 70590464,
+      "fds": 100021
+    },
+    {
+      "t": "2026-12-12T14:20:55.165460377Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 5792359,
+      "acked": 5792344,
+      "received": 5792347,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:20:55.665976711Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 5841836,
+      "acked": 5841746,
+      "received": 5841977,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:20:56.167432128Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 5892318,
+      "acked": 5892310,
+      "received": 5892536,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:20:56.667662628Z",
+      "owner_pid": 15820,
+      "migration_phase": "",
+      "active": 100000,
+      "sent": 5942117,
+      "acked": 5942076,
+      "received": 5942342,
+      "rss_bytes": 70004736,
+      "fds": 100021
+    },
+    {
+      "t": "2026-12-12T14:20:57.198530753Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 5995631,
+      "acked": 5995619,
+      "received": 5995647,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:20:57.700449337Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 6045526,
+      "acked": 6045513,
+      "received": 6045567,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:20:58.202513545Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 6096589,
+      "acked": 6096385,
+      "received": 6096477,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:20:58.709317962Z",
+      "owner_pid": 15820,
+      "migration_phase": "",
+      "active": 100000,
+      "sent": 6170326,
+      "acked": 6144926,
+      "received": 6146155,
+      "rss_bytes": 68034560,
+      "fds": 100021
+    },
+    {
+      "t": "2026-12-12T14:20:59.507585004Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 6226398,
+      "acked": 6226381,
+      "received": 6226414,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:21:00.009869421Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 6276636,
+      "acked": 6276633,
+      "received": 6276679,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:21:00.511860713Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 6326832,
+      "acked": 6326825,
+      "received": 6326824,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:21:01.013748297Z",
+      "owner_pid": 15820,
+      "migration_phase": "",
+      "active": 100000,
+      "sent": 6377031,
+      "acked": 6377025,
+      "received": 6377030,
+      "rss_bytes": 70139904,
+      "fds": 100021
+    },
+    {
+      "t": "2026-12-12T14:21:01.554698505Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 6431054,
+      "acked": 6430990,
+      "received": 6431070,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:21:02.057450755Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 6481338,
+      "acked": 6481329,
+      "received": 6481335,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:21:02.558809422Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 6569154,
+      "acked": 6531060,
+      "received": 6531193,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:21:03.439419381Z",
+      "owner_pid": 15820,
+      "migration_phase": "",
+      "active": 100000,
+      "sent": 6762581,
+      "acked": 6688619,
+      "received": 6688878,
+      "rss_bytes": 70742016,
+      "fds": 100021
+    },
+    {
+      "t": "2026-12-12T14:21:05.476619882Z",
+      "owner_pid": 15820,
+      "migration_phase": "",
+      "active": 100000,
+      "sent": 6823281,
+      "acked": 6823281,
+      "received": 6823291,
+      "rss_bytes": 72249344,
+      "fds": 100021
+    },
+    {
+      "t": "2026-12-12T14:21:06.035965049Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 6879143,
+      "acked": 6879114,
+      "received": 6879263,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:21:06.538473216Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 6929444,
+      "acked": 6929419,
+      "received": 6929439,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:21:07.040771883Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 6979623,
+      "acked": 6979551,
+      "received": 6979716,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:21:07.543649133Z",
+      "owner_pid": 15820,
+      "migration_phase": "",
+      "active": 100000,
+      "sent": 7029820,
+      "acked": 7029782,
+      "received": 7029807,
+      "rss_bytes": 70090752,
+      "fds": 100021
+    },
+    {
+      "t": "2026-12-12T14:21:08.077523633Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 7083323,
+      "acked": 7083309,
+      "received": 7083503,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:21:08.579615842Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 7133473,
+      "acked": 7133443,
+      "received": 7133478,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:21:09.081459884Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 7183649,
+      "acked": 7183632,
+      "received": 7183840,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:21:09.581668634Z",
+      "owner_pid": 15820,
+      "migration_phase": "",
+      "active": 100000,
+      "sent": 7233597,
+      "acked": 7233555,
+      "received": 7233578,
+      "rss_bytes": 70574080,
+      "fds": 100021
+    },
+    {
+      "t": "2026-12-12T14:21:10.124462134Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 7305699,
+      "acked": 7283534,
+      "received": 7283566,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:21:10.801477051Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 7355927,
+      "acked": 7355915,
+      "received": 7355939,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:21:11.301807676Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 7405825,
+      "acked": 7405798,
+      "received": 7405819,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:21:11.803561302Z",
+      "owner_pid": 15820,
+      "migration_phase": "",
+      "active": 100000,
+      "sent": 7456168,
+      "acked": 7456122,
+      "received": 7456144,
+      "rss_bytes": 71348224,
+      "fds": 100021
+    },
+    {
+      "t": "2026-12-12T14:21:12.342959135Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 7510021,
+      "acked": 7509877,
+      "received": 7509961,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:21:12.844849177Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 7560058,
+      "acked": 7560038,
+      "received": 7560251,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:21:13.345642886Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 7610270,
+      "acked": 7610223,
+      "received": 7610244,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:21:13.847616469Z",
+      "owner_pid": 15820,
+      "migration_phase": "",
+      "active": 100000,
+      "sent": 7660517,
+      "acked": 7660486,
+      "received": 7660518,
+      "rss_bytes": 69914624,
+      "fds": 100021
+    },
+    {
+      "t": "2026-12-12T14:21:14.390962636Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 7714892,
+      "acked": 7714848,
+      "received": 7714893,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:21:14.891687511Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 7765377,
+      "acked": 7764792,
+      "received": 7764810,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:21:15.399543095Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 7815675,
+      "acked": 7815614,
+      "received": 7815727,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:21:15.901484554Z",
+      "owner_pid": 15820,
+      "migration_phase": "",
+      "active": 100000,
+      "sent": 7865937,
+      "acked": 7865922,
+      "received": 7865923,
+      "rss_bytes": 69615616,
+      "fds": 100021
+    },
+    {
+      "t": "2026-12-12T14:21:16.474589054Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 7923150,
+      "acked": 7923149,
+      "received": 7923218,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:21:16.975479887Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 7973298,
+      "acked": 7973257,
+      "received": 7973308,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:21:17.476636221Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 8023279,
+      "acked": 8023279,
+      "received": 8023286,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:21:17.978496596Z",
+      "owner_pid": 15820,
+      "migration_phase": "",
+      "active": 100000,
+      "sent": 8073617,
+      "acked": 8073573,
+      "received": 8073597,
+      "rss_bytes": 69697536,
+      "fds": 100021
+    },
+    {
+      "t": "2026-12-12T14:21:18.521806888Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 8127860,
+      "acked": 8127792,
+      "received": 8127875,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:21:19.024521513Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 8178041,
+      "acked": 8178041,
+      "received": 8178044,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:21:19.52502943Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 8228080,
+      "acked": 8228039,
+      "received": 8228097,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:21:20.02816875Z",
+      "owner_pid": 15820,
+      "migration_phase": "",
+      "active": 100000,
+      "sent": 8278409,
+      "acked": 8278390,
+      "received": 8278411,
+      "rss_bytes": 70885376,
+      "fds": 100021
+    },
+    {
+      "t": "2026-12-12T14:21:20.563416625Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 8331776,
+      "acked": 8331727,
+      "received": 8331776,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:21:21.0654185Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 8381973,
+      "acked": 8381922,
+      "received": 8381995,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:21:21.568432542Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 8432192,
+      "acked": 8432192,
+      "received": 8432203,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:21:22.070113584Z",
+      "owner_pid": 15820,
+      "migration_phase": "",
+      "active": 100000,
+      "sent": 8482478,
+      "acked": 8482475,
+      "received": 8482566,
+      "rss_bytes": 70258688,
+      "fds": 100021
+    },
+    {
+      "t": "2026-12-12T14:21:22.601209584Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 8535541,
+      "acked": 8535517,
+      "received": 8535537,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:21:23.103284959Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 8585869,
+      "acked": 8585839,
+      "received": 8585897,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:21:23.604145376Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 8635783,
+      "acked": 8635780,
+      "received": 8635798,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:21:24.106359293Z",
+      "owner_pid": 15820,
+      "migration_phase": "",
+      "active": 100000,
+      "sent": 8686218,
+      "acked": 8686165,
+      "received": 8686350,
+      "rss_bytes": 70909952,
+      "fds": 100021
+    },
+    {
+      "t": "2026-12-12T14:21:24.645136502Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 8739809,
+      "acked": 8739798,
+      "received": 8739809,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:21:25.14725821Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 8790368,
+      "acked": 8790368,
+      "received": 8790386,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:21:25.649371544Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 8840200,
+      "acked": 8840152,
+      "received": 8840176,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:21:26.151216628Z",
+      "owner_pid": 15820,
+      "migration_phase": "",
+      "active": 100000,
+      "sent": 8890777,
+      "acked": 8890659,
+      "received": 8890740,
+      "rss_bytes": 70778880,
+      "fds": 100021
+    },
+    {
+      "t": "2026-12-12T14:21:26.681154336Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 8943336,
+      "acked": 8943325,
+      "received": 8943560,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:21:27.182317711Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 8993957,
+      "acked": 8993900,
+      "received": 8993913,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:21:27.683330753Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 9043609,
+      "acked": 9043545,
+      "received": 9043925,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:21:28.187297379Z",
+      "owner_pid": 15820,
+      "migration_phase": "",
+      "active": 100000,
+      "sent": 9094458,
+      "acked": 9094401,
+      "received": 9094431,
+      "rss_bytes": 70651904,
+      "fds": 100021
+    },
+    {
+      "t": "2026-12-12T14:21:28.724294712Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 9148109,
+      "acked": 9148088,
+      "received": 9148109,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:21:29.226222837Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 9198294,
+      "acked": 9198294,
+      "received": 9198305,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:21:29.728264046Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 9248498,
+      "acked": 9248498,
+      "received": 9248501,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:21:30.230179296Z",
+      "owner_pid": 15820,
+      "migration_phase": "",
+      "active": 100000,
+      "sent": 9298619,
+      "acked": 9298605,
+      "received": 9298741,
+      "rss_bytes": 70057984,
+      "fds": 100021
+    },
+    {
+      "t": "2026-12-12T14:21:30.772529963Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 9352928,
+      "acked": 9352889,
+      "received": 9352921,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:21:31.27454863Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 9403197,
+      "acked": 9403062,
+      "received": 9403094,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:21:31.777795422Z",
+      "owner_pid": 0,
+      "migration_phase": "",
+      "active": 0,
+      "sent": 9453369,
+      "acked": 9453293,
+      "received": 9453333,
+      "rss_bytes": 0,
+      "fds": 0
+    },
+    {
+      "t": "2026-12-12T14:21:32.279662172Z",
+      "owner_pid": 15820,
+      "migration_phase": "",
+      "active": 100000,
+      "sent": 9503625,
+      "acked": 9503560,
+      "received": 9503613,
+      "rss_bytes": 70127616,
+      "fds": 100021
+    }
+  ],
+  "summary": {
+    "measurement_seconds": 60.257595528,
+    "upgrades_completed": 0,
+    "steady_combined_msgs_per_s": 199983.56668902494,
+    "client_acked_msgs_per_s": 100000.09699501729,
+    "server_received_msgs_per_s": 100000.97906089562,
+    "min_retention_pct": 0,
+    "avg_retention_pct": 0,
+    "max_server_rss_bytes": 72249344,
+    "baseline_server_fds": 100021,
+    "max_server_fds": 100021,
+    "final_server_fds": 18,
+    "max_server_goroutines": 10,
+    "old_pids_alive": [],
+    "old_pids_zombie": [],
+    "gates": [
+      {
+        "name": "established connections",
+        "target": "=100000",
+        "observed": "100000",
+        "pass": true
+      },
+      {
+        "name": "verification violations",
+        "target": "= 0",
+        "observed": "0",
+        "pass": true
+      },
+      {
+        "name": "clean END frames",
+        "target": "=100000",
+        "observed": "100000",
+        "pass": true
+      },
+      {
+        "name": "reconnects",
+        "target": "= 0",
+        "observed": "0",
+        "pass": true
+      },
+      {
+        "name": "resets",
+        "target": "= 0",
+        "observed": "0",
+        "pass": true
+      },
+      {
+        "name": "cookie changes",
+        "target": "= 0",
+        "observed": "0",
+        "pass": true
+      },
+      {
+        "name": "endpoint changes",
+        "target": "= 0",
+        "observed": "0",
+        "pass": true
+      },
+      {
+        "name": "sequence errors",
+        "target": "= 0",
+        "observed": "0/0",
+        "pass": true
+      },
+      {
+        "name": "digest errors",
+        "target": "= 0",
+        "observed": "0/0",
+        "pass": true
+      },
+      {
+        "name": "payload/end mismatches",
+        "target": "= 0",
+        "observed": "0/0/0",
+        "pass": true
+      },
+      {
+        "name": "unacked client frames",
+        "target": "= 0",
+        "observed": "9557029/9557029",
+        "pass": true
+      },
+      {
+        "name": "upgrades completed",
+        "target": "=0",
+        "observed": "0",
+        "pass": true
+      },
+      {
+        "name": "migration ambiguous",
+        "target": "= 0",
+        "observed": "0",
+        "pass": true
+      },
+      {
+        "name": "old processes alive",
+        "target": "= 0",
+        "observed": "[]",
+        "pass": true
+      },
+      {
+        "name": "throughput retention",
+        "target": "\u003e= 90%",
+        "observed": "0.0%",
+        "pass": false
+      },
+      {
+        "name": "handoff p99",
+        "target": "\u003c 50ms",
+        "observed": "0.00ms",
+        "pass": false
+      },
+      {
+        "name": "handoff max",
+        "target": "\u003c 500ms",
+        "observed": "0.00ms",
+        "pass": false
+      },
+      {
+        "name": "ACK p99",
+        "target": "\u003c 100ms",
+        "observed": "1500.00ms",
+        "pass": false
+      },
+      {
+        "name": "server RSS",
+        "target": "\u003c 1GiB",
+        "observed": "68.9 MiB",
+        "pass": true
+      },
+      {
+        "name": "FD peak",
+        "target": "limit 100277",
+        "observed": "100021 (base 100021)",
+        "pass": true
+      },
+      {
+        "name": "FD after drain",
+        "target": "\u003c 200",
+        "observed": "18",
+        "pass": true
+      },
+      {
+        "name": "active after drain",
+        "target": "= 0",
+        "observed": "0",
+        "pass": true
+      },
+      {
+        "name": "measured duration",
+        "target": "\u003e= target",
+        "observed": "60.3s",
+        "pass": true
+      }
+    ],
+    "all_pass": false
+  },
+  "final_server": {
+    "owner": {
+      "pid": 15820,
+      "build": "dev",
+      "incarnation": 1,
+      "role": "owner"
+    },
+    "counters": {
+      "accept_errors": 0,
+      "accepted": 100000,
+      "acks_received": 9601258,
+      "acks_sent": 9556299,
+      "active": 0,
+      "adopted_in": 0,
+      "bytes_in": 2072272004,
+      "bytes_out": 2084474188,
+      "client_frames": 9557029,
+      "closed": 100000,
+      "digest_errors": 0,
+      "listener_transfers": 0,
+      "malformed": 0,
+      "migrated_out": 0,
+      "migration_aborts": 0,
+      "migration_ambiguous": 0,
+      "migration_batches": 0,
+      "migration_bytes": 0,
+      "migration_conns": 0,
+      "migration_retries": 0,
+      "missed_schedules": 0,
+      "protocol_errors": 0,
+      "queued_bytes": 0,
+      "quiescing": 0,
+      "requeues": 0,
+      "server_frames": 9601258
+    },
+    "handoff": {
+      "count": 0,
+      "sum_ns": 0,
+      "min_ns": 0,
+      "max_ns": 0,
+      "p50_ns": 0,
+      "p95_ns": 0,
+      "p99_ns": 0,
+      "p999_ns": 0
+    },
+    "batch": {
+      "count": 0,
+      "sum_ns": 0,
+      "min_ns": 0,
+      "max_ns": 0,
+      "p50_ns": 0,
+      "p95_ns": 0,
+      "p99_ns": 0,
+      "p999_ns": 0
+    },
+    "runtime": {
+      "goroutines": 10,
+      "threads": 16,
+      "rss_bytes": 59240448,
+      "fds": 18,
+      "heap_alloc_bytes": 27075088,
+      "heap_inuse_bytes": 34897920,
+      "stack_inuse_bytes": 1015808,
+      "gc_count": 122,
+      "gc_pause_total_ns": 12304710,
+      "sched_p50_ns": 64,
+      "sched_p99_ns": 64,
+      "sched_p999_ns": 64,
+      "sched_max_ns": 9223372036854775807,
+      "sched_samples": 12242102
+    },
+    "migration": {
+      "in_progress": false,
+      "phase": "",
+      "transfer_id": 0,
+      "peer_active": 0,
+      "listener_transferred": false
+    },
+    "upgrade_active": false,
+    "degraded": false,
+    "draining": true,
+    "now": "2026-12-12T14:21:33.995118423Z"
+  },
+  "final_loadgen": {
+    "started_at": "2026-12-12T14:19:32.233453547Z",
+    "ended_at": "2026-12-12T14:21:33.949723798Z",
+    "config": {
+      "Addr": "127.0.0.1:9000",
+      "AdminAddr": "127.0.0.1:9101",
+      "ServerAdmin": "http://127.0.0.1:9001",
+      "Conns": 100000,
+      "Rate": 1,
+      "Payload": 128,
+      "SourceIPs": [
+        "127.0.0.2",
+        "127.0.0.3",
+        "127.0.0.4",
+        "127.0.0.5",
+        "127.0.0.6",
+        "127.0.0.7",
+        "127.0.0.8",
+        "127.0.0.9"
+      ],
+      "ConnectRate": 2000,
+      "ConnectTimeout": 15000000000,
+      "SendTimeout": 5000000000,
+      "EndTimeout": 120000000000,
+      "StopAfter": 0,
+      "JSONPath": "/tmp/ct/ab1b-loadgen.json",
+      "CSVPath": "",
+      "Build": "loadgen"
+    },
+    "counters": {
+      "ack_digest_failures": 0,
+      "ack_send_time_race": 8825,
+      "ack_seq_errors": 0,
+      "ack_unacked_final": 0,
+      "attempted": 100000,
+      "clean_ends": 100000,
+      "client_frames_acked": 9557029,
+      "client_frames_sent": 9557029,
+      "clients_migrated": 0,
+      "clock_anomalies": 0,
+      "connect_failed": 0,
+      "connected": 100000,
+      "cookie_changes": 0,
+      "downstream_negative": 0,
+      "duplicate_acks": 0,
+      "end_mismatch": 0,
+      "endpoint_changes": 0,
+      "eof_before_end": 0,
+      "established": 100000,
+      "finished": 100000,
+      "handshake_failed": 0,
+      "late_write_stamp": 102656,
+      "migrated_markers": 0,
+      "missed_schedules": 0,
+      "protocol_errors": 0,
+      "read_errors": 0,
+      "reconnects": 0,
+      "resets": 0,
+      "server_checksum": 0,
+      "server_frames": 9601258,
+      "server_pattern": 0,
+      "server_proc_negative": 0,
+      "server_seq_errors": 0,
+      "server_size": 0,
+      "timeouts": 0,
+      "unexpected_frames": 0,
+      "upstream_negative": 0,
+      "write_errors": 0
+    },
+    "ack_latency": {
+      "count": 9556299,
+      "sum_ns": 772266746008731,
+      "min_ns": 6778,
+      "max_ns": 1751001794,
+      "p50_ns": 1000000,
+      "p95_ns": 750000000,
+      "p99_ns": 1500000000,
+      "p999_ns": 1500000000,
+      "percentile_bounds": {
+        "p50": {
+          "low_ns": 500000,
+          "high_ns": 1000000
+        },
+        "p95": {
+          "low_ns": 500000000,
+          "high_ns": 750000000
+        },
+        "p99": {
+          "low_ns": 1000000000,
+          "high_ns": 1500000000
+        },
+        "p999": {
+          "low_ns": 1000000000,
+          "high_ns": 1500000000
+        }
+      },
+      "buckets": [
+        {
+          "upper_ns": 1000,
+          "count": 0
+        },
+        {
+          "upper_ns": 2000,
+          "count": 0
+        },
+        {
+          "upper_ns": 5000,
+          "count": 0
+        },
+        {
+          "upper_ns": 10000,
+          "count": 785
+        },
+        {
+          "upper_ns": 20000,
+          "count": 42772
+        },
+        {
+          "upper_ns": 50000,
+          "count": 498854
+        },
+        {
+          "upper_ns": 100000,
+          "count": 975989
+        },
+        {
+          "upper_ns": 200000,
+          "count": 1158285
+        },
+        {
+          "upper_ns": 500000,
+          "count": 1626982
+        },
+        {
+          "upper_ns": 1000000,
+          "count": 1405750
+        },
+        {
+          "upper_ns": 2000000,
+          "count": 1296878
+        },
+        {
+          "upper_ns": 3000000,
+          "count": 613414
+        },
+        {
+          "upper_ns": 5000000,
+          "count": 243658
+        },
+        {
+          "upper_ns": 7500000,
+          "count": 73353
+        },
+        {
+          "upper_ns": 10000000,
+          "count": 31285
+        },
+        {
+          "upper_ns": 15000000,
+          "count": 34829
+        },
+        {
+          "upper_ns": 20000000,
+          "count": 25999
+        },
+        {
+          "upper_ns": 30000000,
+          "count": 39966
+        },
+        {
+          "upper_ns": 40000000,
+          "count": 40096
+        },
+        {
+          "upper_ns": 50000000,
+          "count": 31729
+        },
+        {
+          "upper_ns": 60000000,
+          "count": 28163
+        },
+        {
+          "upper_ns": 75000000,
+          "count": 36974
+        },
+        {
+          "upper_ns": 90000000,
+          "count": 34398
+        },
+        {
+          "upper_ns": 100000000,
+          "count": 17959
+        },
+        {
+          "upper_ns": 125000000,
+          "count": 43299
+        },
+        {
+          "upper_ns": 150000000,
+          "count": 66074
+        },
+        {
+          "upper_ns": 200000000,
+          "count": 96027
+        },
+        {
+          "upper_ns": 250000000,
+          "count": 86929
+        },
+        {
+          "upper_ns": 300000000,
+          "count": 51591
+        },
+        {
+          "upper_ns": 400000000,
+          "count": 133084
+        },
+        {
+          "upper_ns": 500000000,
+          "count": 216785
+        },
+        {
+          "upper_ns": 750000000,
+          "count": 316475
+        },
+        {
+          "upper_ns": 1000000000,
+          "count": 87049
+        },
+        {
+          "upper_ns": 1500000000,
+          "count": 200631
+        },
+        {
+          "upper_ns": 2000000000,
+          "count": 237
+        },
+        {
+          "upper_ns": 3000000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 5000000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 10000000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 30000000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 60000000000,
+          "count": 0
+        }
+      ]
+    },
+    "schedule_lag": {
+      "count": 9557029,
+      "sum_ns": 64140551643394,
+      "min_ns": 584,
+      "max_ns": 1101913230,
+      "p50_ns": 500000,
+      "p95_ns": 7500000,
+      "p99_ns": 200000000,
+      "p999_ns": 1000000000,
+      "percentile_bounds": {
+        "p50": {
+          "low_ns": 200000,
+          "high_ns": 500000
+        },
+        "p95": {
+          "low_ns": 5000000,
+          "high_ns": 7500000
+        },
+        "p99": {
+          "low_ns": 150000000,
+          "high_ns": 200000000
+        },
+        "p999": {
+          "low_ns": 750000000,
+          "high_ns": 1000000000
+        }
+      },
+      "buckets": [
+        {
+          "upper_ns": 1000,
+          "count": 2101
+        },
+        {
+          "upper_ns": 2000,
+          "count": 166694
+        },
+        {
+          "upper_ns": 5000,
+          "count": 918437
+        },
+        {
+          "upper_ns": 10000,
+          "count": 827150
+        },
+        {
+          "upper_ns": 20000,
+          "count": 600185
+        },
+        {
+          "upper_ns": 50000,
+          "count": 750446
+        },
+        {
+          "upper_ns": 100000,
+          "count": 572910
+        },
+        {
+          "upper_ns": 200000,
+          "count": 632784
+        },
+        {
+          "upper_ns": 500000,
+          "count": 1166746
+        },
+        {
+          "upper_ns": 1000000,
+          "count": 1181130
+        },
+        {
+          "upper_ns": 2000000,
+          "count": 1273161
+        },
+        {
+          "upper_ns": 3000000,
+          "count": 449602
+        },
+        {
+          "upper_ns": 5000000,
+          "count": 344023
+        },
+        {
+          "upper_ns": 7500000,
+          "count": 215169
+        },
+        {
+          "upper_ns": 10000000,
+          "count": 131000
+        },
+        {
+          "upper_ns": 15000000,
+          "count": 122635
+        },
+        {
+          "upper_ns": 20000000,
+          "count": 32655
+        },
+        {
+          "upper_ns": 30000000,
+          "count": 12082
+        },
+        {
+          "upper_ns": 40000000,
+          "count": 5984
+        },
+        {
+          "upper_ns": 50000000,
+          "count": 5906
+        },
+        {
+          "upper_ns": 60000000,
+          "count": 4178
+        },
+        {
+          "upper_ns": 75000000,
+          "count": 7840
+        },
+        {
+          "upper_ns": 90000000,
+          "count": 5100
+        },
+        {
+          "upper_ns": 100000000,
+          "count": 4122
+        },
+        {
+          "upper_ns": 125000000,
+          "count": 12990
+        },
+        {
+          "upper_ns": 150000000,
+          "count": 13421
+        },
+        {
+          "upper_ns": 200000000,
+          "count": 13347
+        },
+        {
+          "upper_ns": 250000000,
+          "count": 7395
+        },
+        {
+          "upper_ns": 300000000,
+          "count": 4247
+        },
+        {
+          "upper_ns": 400000000,
+          "count": 11469
+        },
+        {
+          "upper_ns": 500000000,
+          "count": 12410
+        },
+        {
+          "upper_ns": 750000000,
+          "count": 35917
+        },
+        {
+          "upper_ns": 1000000000,
+          "count": 13048
+        },
+        {
+          "upper_ns": 1500000000,
+          "count": 745
+        },
+        {
+          "upper_ns": 2000000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 3000000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 5000000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 10000000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 30000000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 60000000000,
+          "count": 0
+        }
+      ]
+    },
+    "server_gap": {
+      "count": 0,
+      "sum_ns": 0,
+      "min_ns": 0,
+      "max_ns": 0,
+      "p50_ns": 0,
+      "p95_ns": 0,
+      "p99_ns": 0,
+      "p999_ns": 0
+    },
+    "write_latency": {
+      "count": 9557029,
+      "sum_ns": 103195731885,
+      "min_ns": 1000,
+      "max_ns": 802268834,
+      "p50_ns": 5000,
+      "p95_ns": 20000,
+      "p99_ns": 50000,
+      "p999_ns": 500000,
+      "percentile_bounds": {
+        "p50": {
+          "low_ns": 2000,
+          "high_ns": 5000
+        },
+        "p95": {
+          "low_ns": 10000,
+          "high_ns": 20000
+        },
+        "p99": {
+          "low_ns": 20000,
+          "high_ns": 50000
+        },
+        "p999": {
+          "low_ns": 200000,
+          "high_ns": 500000
+        }
+      },
+      "buckets": [
+        {
+          "upper_ns": 1000,
+          "count": 3
+        },
+        {
+          "upper_ns": 2000,
+          "count": 843803
+        },
+        {
+          "upper_ns": 5000,
+          "count": 5784121
+        },
+        {
+          "upper_ns": 10000,
+          "count": 2262926
+        },
+        {
+          "upper_ns": 20000,
+          "count": 479178
+        },
+        {
+          "upper_ns": 50000,
+          "count": 133567
+        },
+        {
+          "upper_ns": 100000,
+          "count": 26711
+        },
+        {
+          "upper_ns": 200000,
+          "count": 14098
+        },
+        {
+          "upper_ns": 500000,
+          "count": 8495
+        },
+        {
+          "upper_ns": 1000000,
+          "count": 2449
+        },
+        {
+          "upper_ns": 2000000,
+          "count": 1009
+        },
+        {
+          "upper_ns": 3000000,
+          "count": 305
+        },
+        {
+          "upper_ns": 5000000,
+          "count": 202
+        },
+        {
+          "upper_ns": 7500000,
+          "count": 46
+        },
+        {
+          "upper_ns": 10000000,
+          "count": 6
+        },
+        {
+          "upper_ns": 15000000,
+          "count": 8
+        },
+        {
+          "upper_ns": 20000000,
+          "count": 1
+        },
+        {
+          "upper_ns": 30000000,
+          "count": 7
+        },
+        {
+          "upper_ns": 40000000,
+          "count": 1
+        },
+        {
+          "upper_ns": 50000000,
+          "count": 1
+        },
+        {
+          "upper_ns": 60000000,
+          "count": 3
+        },
+        {
+          "upper_ns": 75000000,
+          "count": 3
+        },
+        {
+          "upper_ns": 90000000,
+          "count": 2
+        },
+        {
+          "upper_ns": 100000000,
+          "count": 5
+        },
+        {
+          "upper_ns": 125000000,
+          "count": 7
+        },
+        {
+          "upper_ns": 150000000,
+          "count": 2
+        },
+        {
+          "upper_ns": 200000000,
+          "count": 6
+        },
+        {
+          "upper_ns": 250000000,
+          "count": 2
+        },
+        {
+          "upper_ns": 300000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 400000000,
+          "count": 1
+        },
+        {
+          "upper_ns": 500000000,
+          "count": 5
+        },
+        {
+          "upper_ns": 750000000,
+          "count": 35
+        },
+        {
+          "upper_ns": 1000000000,
+          "count": 21
+        },
+        {
+          "upper_ns": 1500000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 2000000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 3000000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 5000000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 10000000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 30000000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 60000000000,
+          "count": 0
+        }
+      ]
+    },
+    "ack_transport": {
+      "count": 0,
+      "sum_ns": 0,
+      "min_ns": 0,
+      "max_ns": 0,
+      "p50_ns": 0,
+      "p95_ns": 0,
+      "p99_ns": 0,
+      "p999_ns": 0
+    },
+    "ack_process": {
+      "count": 9556299,
+      "sum_ns": 5607631399,
+      "min_ns": 166,
+      "max_ns": 11090625,
+      "p50_ns": 1000,
+      "p95_ns": 2000,
+      "p99_ns": 2000,
+      "p999_ns": 20000,
+      "percentile_bounds": {
+        "p50": {
+          "low_ns": 0,
+          "high_ns": 1000
+        },
+        "p95": {
+          "low_ns": 1000,
+          "high_ns": 2000
+        },
+        "p99": {
+          "low_ns": 1000,
+          "high_ns": 2000
+        },
+        "p999": {
+          "low_ns": 10000,
+          "high_ns": 20000
+        }
+      },
+      "buckets": [
+        {
+          "upper_ns": 1000,
+          "count": 8919453
+        },
+        {
+          "upper_ns": 2000,
+          "count": 610724
+        },
+        {
+          "upper_ns": 5000,
+          "count": 9270
+        },
+        {
+          "upper_ns": 10000,
+          "count": 3851
+        },
+        {
+          "upper_ns": 20000,
+          "count": 7597
+        },
+        {
+          "upper_ns": 50000,
+          "count": 2799
+        },
+        {
+          "upper_ns": 100000,
+          "count": 1267
+        },
+        {
+          "upper_ns": 200000,
+          "count": 719
+        },
+        {
+          "upper_ns": 500000,
+          "count": 414
+        },
+        {
+          "upper_ns": 1000000,
+          "count": 101
+        },
+        {
+          "upper_ns": 2000000,
+          "count": 64
+        },
+        {
+          "upper_ns": 3000000,
+          "count": 25
+        },
+        {
+          "upper_ns": 5000000,
+          "count": 11
+        },
+        {
+          "upper_ns": 7500000,
+          "count": 2
+        },
+        {
+          "upper_ns": 10000000,
+          "count": 1
+        },
+        {
+          "upper_ns": 15000000,
+          "count": 1
+        },
+        {
+          "upper_ns": 20000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 30000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 40000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 50000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 60000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 75000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 90000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 100000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 125000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 150000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 200000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 250000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 300000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 400000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 500000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 750000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 1000000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 1500000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 2000000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 3000000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 5000000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 10000000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 30000000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 60000000000,
+          "count": 0
+        }
+      ]
+    },
+    "ack_from_write": {
+      "count": 9547470,
+      "sum_ns": 708494953994185,
+      "min_ns": 41,
+      "max_ns": 1560117959,
+      "p50_ns": 200000,
+      "p95_ns": 750000000,
+      "p99_ns": 1500000000,
+      "p999_ns": 1500000000,
+      "percentile_bounds": {
+        "p50": {
+          "low_ns": 100000,
+          "high_ns": 200000
+        },
+        "p95": {
+          "low_ns": 500000000,
+          "high_ns": 750000000
+        },
+        "p99": {
+          "low_ns": 1000000000,
+          "high_ns": 1500000000
+        },
+        "p999": {
+          "low_ns": 1000000000,
+          "high_ns": 1500000000
+        }
+      },
+      "buckets": [
+        {
+          "upper_ns": 1000,
+          "count": 857
+        },
+        {
+          "upper_ns": 2000,
+          "count": 2028
+        },
+        {
+          "upper_ns": 5000,
+          "count": 16235
+        },
+        {
+          "upper_ns": 10000,
+          "count": 116735
+        },
+        {
+          "upper_ns": 20000,
+          "count": 398169
+        },
+        {
+          "upper_ns": 50000,
+          "count": 1349523
+        },
+        {
+          "upper_ns": 100000,
+          "count": 1570974
+        },
+        {
+          "upper_ns": 200000,
+          "count": 1696791
+        },
+        {
+          "upper_ns": 500000,
+          "count": 1761149
+        },
+        {
+          "upper_ns": 1000000,
+          "count": 682562
+        },
+        {
+          "upper_ns": 2000000,
+          "count": 236376
+        },
+        {
+          "upper_ns": 3000000,
+          "count": 58184
+        },
+        {
+          "upper_ns": 5000000,
+          "count": 48274
+        },
+        {
+          "upper_ns": 7500000,
+          "count": 30578
+        },
+        {
+          "upper_ns": 10000000,
+          "count": 19555
+        },
+        {
+          "upper_ns": 15000000,
+          "count": 26470
+        },
+        {
+          "upper_ns": 20000000,
+          "count": 23115
+        },
+        {
+          "upper_ns": 30000000,
+          "count": 42912
+        },
+        {
+          "upper_ns": 40000000,
+          "count": 40796
+        },
+        {
+          "upper_ns": 50000000,
+          "count": 31122
+        },
+        {
+          "upper_ns": 60000000,
+          "count": 28850
+        },
+        {
+          "upper_ns": 75000000,
+          "count": 34572
+        },
+        {
+          "upper_ns": 90000000,
+          "count": 36859
+        },
+        {
+          "upper_ns": 100000000,
+          "count": 19294
+        },
+        {
+          "upper_ns": 125000000,
+          "count": 59577
+        },
+        {
+          "upper_ns": 150000000,
+          "count": 70345
+        },
+        {
+          "upper_ns": 200000000,
+          "count": 97336
+        },
+        {
+          "upper_ns": 250000000,
+          "count": 67041
+        },
+        {
+          "upper_ns": 300000000,
+          "count": 44320
+        },
+        {
+          "upper_ns": 400000000,
+          "count": 140121
+        },
+        {
+          "upper_ns": 500000000,
+          "count": 219854
+        },
+        {
+          "upper_ns": 750000000,
+          "count": 337510
+        },
+        {
+          "upper_ns": 1000000000,
+          "count": 92997
+        },
+        {
+          "upper_ns": 1500000000,
+          "count": 146255
+        },
+        {
+          "upper_ns": 2000000000,
+          "count": 134
+        },
+        {
+          "upper_ns": 3000000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 5000000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 10000000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 30000000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 60000000000,
+          "count": 0
+        }
+      ]
+    },
+    "upstream": {
+      "count": 9444818,
+      "sum_ns": 2247603512373,
+      "min_ns": 41,
+      "max_ns": 96388875,
+      "p50_ns": 100000,
+      "p95_ns": 1000000,
+      "p99_ns": 5000000,
+      "p999_ns": 15000000,
+      "percentile_bounds": {
+        "p50": {
+          "low_ns": 50000,
+          "high_ns": 100000
+        },
+        "p95": {
+          "low_ns": 500000,
+          "high_ns": 1000000
+        },
+        "p99": {
+          "low_ns": 3000000,
+          "high_ns": 5000000
+        },
+        "p999": {
+          "low_ns": 10000000,
+          "high_ns": 15000000
+        }
+      },
+      "buckets": [
+        {
+          "upper_ns": 1000,
+          "count": 70478
+        },
+        {
+          "upper_ns": 2000,
+          "count": 120551
+        },
+        {
+          "upper_ns": 5000,
+          "count": 451578
+        },
+        {
+          "upper_ns": 10000,
+          "count": 753158
+        },
+        {
+          "upper_ns": 20000,
+          "count": 1078381
+        },
+        {
+          "upper_ns": 50000,
+          "count": 1918198
+        },
+        {
+          "upper_ns": 100000,
+          "count": 1650149
+        },
+        {
+          "upper_ns": 200000,
+          "count": 1453000
+        },
+        {
+          "upper_ns": 500000,
+          "count": 1186002
+        },
+        {
+          "upper_ns": 1000000,
+          "count": 386009
+        },
+        {
+          "upper_ns": 2000000,
+          "count": 188809
+        },
+        {
+          "upper_ns": 3000000,
+          "count": 74342
+        },
+        {
+          "upper_ns": 5000000,
+          "count": 59969
+        },
+        {
+          "upper_ns": 7500000,
+          "count": 29236
+        },
+        {
+          "upper_ns": 10000000,
+          "count": 12014
+        },
+        {
+          "upper_ns": 15000000,
+          "count": 7862
+        },
+        {
+          "upper_ns": 20000000,
+          "count": 2483
+        },
+        {
+          "upper_ns": 30000000,
+          "count": 1064
+        },
+        {
+          "upper_ns": 40000000,
+          "count": 452
+        },
+        {
+          "upper_ns": 50000000,
+          "count": 49
+        },
+        {
+          "upper_ns": 60000000,
+          "count": 199
+        },
+        {
+          "upper_ns": 75000000,
+          "count": 653
+        },
+        {
+          "upper_ns": 90000000,
+          "count": 58
+        },
+        {
+          "upper_ns": 100000000,
+          "count": 124
+        },
+        {
+          "upper_ns": 125000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 150000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 200000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 250000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 300000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 400000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 500000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 750000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 1000000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 1500000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 2000000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 3000000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 5000000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 10000000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 30000000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 60000000000,
+          "count": 0
+        }
+      ]
+    },
+    "downstream": {
+      "count": 9547474,
+      "sum_ns": 706280850615469,
+      "min_ns": 1500,
+      "max_ns": 1560111334,
+      "p50_ns": 50000,
+      "p95_ns": 750000000,
+      "p99_ns": 1500000000,
+      "p999_ns": 1500000000,
+      "percentile_bounds": {
+        "p50": {
+          "low_ns": 20000,
+          "high_ns": 50000
+        },
+        "p95": {
+          "low_ns": 500000000,
+          "high_ns": 750000000
+        },
+        "p99": {
+          "low_ns": 1000000000,
+          "high_ns": 1500000000
+        },
+        "p999": {
+          "low_ns": 1000000000,
+          "high_ns": 1500000000
+        }
+      },
+      "buckets": [
+        {
+          "upper_ns": 1000,
+          "count": 0
+        },
+        {
+          "upper_ns": 2000,
+          "count": 6564
+        },
+        {
+          "upper_ns": 5000,
+          "count": 759319
+        },
+        {
+          "upper_ns": 10000,
+          "count": 1072368
+        },
+        {
+          "upper_ns": 20000,
+          "count": 1261564
+        },
+        {
+          "upper_ns": 50000,
+          "count": 1703721
+        },
+        {
+          "upper_ns": 100000,
+          "count": 988926
+        },
+        {
+          "upper_ns": 200000,
+          "count": 800793
+        },
+        {
+          "upper_ns": 500000,
+          "count": 774257
+        },
+        {
+          "upper_ns": 1000000,
+          "count": 356643
+        },
+        {
+          "upper_ns": 2000000,
+          "count": 143245
+        },
+        {
+          "upper_ns": 3000000,
+          "count": 41691
+        },
+        {
+          "upper_ns": 5000000,
+          "count": 39011
+        },
+        {
+          "upper_ns": 7500000,
+          "count": 26275
+        },
+        {
+          "upper_ns": 10000000,
+          "count": 17497
+        },
+        {
+          "upper_ns": 15000000,
+          "count": 26064
+        },
+        {
+          "upper_ns": 20000000,
+          "count": 23417
+        },
+        {
+          "upper_ns": 30000000,
+          "count": 41739
+        },
+        {
+          "upper_ns": 40000000,
+          "count": 40205
+        },
+        {
+          "upper_ns": 50000000,
+          "count": 31783
+        },
+        {
+          "upper_ns": 60000000,
+          "count": 28681
+        },
+        {
+          "upper_ns": 75000000,
+          "count": 34006
+        },
+        {
+          "upper_ns": 90000000,
+          "count": 36028
+        },
+        {
+          "upper_ns": 100000000,
+          "count": 19548
+        },
+        {
+          "upper_ns": 125000000,
+          "count": 60129
+        },
+        {
+          "upper_ns": 150000000,
+          "count": 69740
+        },
+        {
+          "upper_ns": 200000000,
+          "count": 97674
+        },
+        {
+          "upper_ns": 250000000,
+          "count": 67432
+        },
+        {
+          "upper_ns": 300000000,
+          "count": 43235
+        },
+        {
+          "upper_ns": 400000000,
+          "count": 140371
+        },
+        {
+          "upper_ns": 500000000,
+          "count": 219755
+        },
+        {
+          "upper_ns": 750000000,
+          "count": 337000
+        },
+        {
+          "upper_ns": 1000000000,
+          "count": 92367
+        },
+        {
+          "upper_ns": 1500000000,
+          "count": 146292
+        },
+        {
+          "upper_ns": 2000000000,
+          "count": 134
+        },
+        {
+          "upper_ns": 3000000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 5000000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 10000000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 30000000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 60000000000,
+          "count": 0
+        }
+      ]
+    },
+    "server_proc": {
+      "count": 9547474,
+      "sum_ns": 11786794787,
+      "min_ns": 416,
+      "max_ns": 48789334,
+      "p50_ns": 1000,
+      "p95_ns": 2000,
+      "p99_ns": 5000,
+      "p999_ns": 50000,
+      "percentile_bounds": {
+        "p50": {
+          "low_ns": 0,
+          "high_ns": 1000
+        },
+        "p95": {
+          "low_ns": 1000,
+          "high_ns": 2000
+        },
+        "p99": {
+          "low_ns": 2000,
+          "high_ns": 5000
+        },
+        "p999": {
+          "low_ns": 20000,
+          "high_ns": 50000
+        }
+      },
+      "buckets": [
+        {
+          "upper_ns": 1000,
+          "count": 6575137
+        },
+        {
+          "upper_ns": 2000,
+          "count": 2694413
+        },
+        {
+          "upper_ns": 5000,
+          "count": 217739
+        },
+        {
+          "upper_ns": 10000,
+          "count": 13357
+        },
+        {
+          "upper_ns": 20000,
+          "count": 29524
+        },
+        {
+          "upper_ns": 50000,
+          "count": 9777
+        },
+        {
+          "upper_ns": 100000,
+          "count": 3862
+        },
+        {
+          "upper_ns": 200000,
+          "count": 2165
+        },
+        {
+          "upper_ns": 500000,
+          "count": 1096
+        },
+        {
+          "upper_ns": 1000000,
+          "count": 252
+        },
+        {
+          "upper_ns": 2000000,
+          "count": 92
+        },
+        {
+          "upper_ns": 3000000,
+          "count": 30
+        },
+        {
+          "upper_ns": 5000000,
+          "count": 21
+        },
+        {
+          "upper_ns": 7500000,
+          "count": 5
+        },
+        {
+          "upper_ns": 10000000,
+          "count": 2
+        },
+        {
+          "upper_ns": 15000000,
+          "count": 1
+        },
+        {
+          "upper_ns": 20000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 30000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 40000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 50000000,
+          "count": 1
+        },
+        {
+          "upper_ns": 60000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 75000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 90000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 100000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 125000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 150000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 200000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 250000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 300000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 400000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 500000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 750000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 1000000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 1500000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 2000000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 3000000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 5000000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 10000000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 30000000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 60000000000,
+          "count": 0
+        }
+      ]
+    },
+    "runtime": {
+      "goroutines": 5,
+      "threads": 12,
+      "rss_bytes": 1718108160,
+      "fds": 10,
+      "heap_alloc_bytes": 694474448,
+      "heap_inuse_bytes": 723894272,
+      "stack_inuse_bytes": 820051968,
+      "gc_count": 10,
+      "gc_pause_total_ns": 4905250,
+      "sched_p50_ns": 64,
+      "sched_p99_ns": 1835008,
+      "sched_p999_ns": 100663296,
+      "sched_max_ns": 9223372036854775807,
+      "sched_samples": 19686370
+    },
+    "connect": {
+      "count": 100000,
+      "sum_ns": 54971956842,
+      "min_ns": 10042,
+      "max_ns": 158894125,
+      "p50_ns": 100000,
+      "p95_ns": 500000,
+      "p99_ns": 7500000,
+      "p999_ns": 100000000,
+      "percentile_bounds": {
+        "p50": {
+          "low_ns": 50000,
+          "high_ns": 100000
+        },
+        "p95": {
+          "low_ns": 200000,
+          "high_ns": 500000
+        },
+        "p99": {
+          "low_ns": 5000000,
+          "high_ns": 7500000
+        },
+        "p999": {
+          "low_ns": 90000000,
+          "high_ns": 100000000
+        }
+      },
+      "buckets": [
+        {
+          "upper_ns": 1000,
+          "count": 0
+        },
+        {
+          "upper_ns": 2000,
+          "count": 0
+        },
+        {
+          "upper_ns": 5000,
+          "count": 0
+        },
+        {
+          "upper_ns": 10000,
+          "count": 0
+        },
+        {
+          "upper_ns": 20000,
+          "count": 3931
+        },
+        {
+          "upper_ns": 50000,
+          "count": 27777
+        },
+        {
+          "upper_ns": 100000,
+          "count": 30604
+        },
+        {
+          "upper_ns": 200000,
+          "count": 21511
+        },
+        {
+          "upper_ns": 500000,
+          "count": 11288
+        },
+        {
+          "upper_ns": 1000000,
+          "count": 2658
+        },
+        {
+          "upper_ns": 2000000,
+          "count": 780
+        },
+        {
+          "upper_ns": 3000000,
+          "count": 197
+        },
+        {
+          "upper_ns": 5000000,
+          "count": 162
+        },
+        {
+          "upper_ns": 7500000,
+          "count": 129
+        },
+        {
+          "upper_ns": 10000000,
+          "count": 126
+        },
+        {
+          "upper_ns": 15000000,
+          "count": 179
+        },
+        {
+          "upper_ns": 20000000,
+          "count": 39
+        },
+        {
+          "upper_ns": 30000000,
+          "count": 98
+        },
+        {
+          "upper_ns": 40000000,
+          "count": 93
+        },
+        {
+          "upper_ns": 50000000,
+          "count": 172
+        },
+        {
+          "upper_ns": 60000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 75000000,
+          "count": 26
+        },
+        {
+          "upper_ns": 90000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 100000000,
+          "count": 218
+        },
+        {
+          "upper_ns": 125000000,
+          "count": 1
+        },
+        {
+          "upper_ns": 150000000,
+          "count": 10
+        },
+        {
+          "upper_ns": 200000000,
+          "count": 1
+        },
+        {
+          "upper_ns": 250000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 300000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 400000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 500000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 750000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 1000000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 1500000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 2000000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 3000000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 5000000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 10000000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 30000000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 60000000000,
+          "count": 0
+        }
+      ]
+    },
+    "handshake": {
+      "count": 100000,
+      "sum_ns": 42077319302,
+      "min_ns": 1000,
+      "max_ns": 171174291,
+      "p50_ns": 200000,
+      "p95_ns": 1000000,
+      "p99_ns": 5000000,
+      "p999_ns": 50000000,
+      "percentile_bounds": {
+        "p50": {
+          "low_ns": 100000,
+          "high_ns": 200000
+        },
+        "p95": {
+          "low_ns": 500000,
+          "high_ns": 1000000
+        },
+        "p99": {
+          "low_ns": 3000000,
+          "high_ns": 5000000
+        },
+        "p999": {
+          "low_ns": 40000000,
+          "high_ns": 50000000
+        }
+      },
+      "buckets": [
+        {
+          "upper_ns": 1000,
+          "count": 1
+        },
+        {
+          "upper_ns": 2000,
+          "count": 273
+        },
+        {
+          "upper_ns": 5000,
+          "count": 430
+        },
+        {
+          "upper_ns": 10000,
+          "count": 1029
+        },
+        {
+          "upper_ns": 20000,
+          "count": 3690
+        },
+        {
+          "upper_ns": 50000,
+          "count": 16495
+        },
+        {
+          "upper_ns": 100000,
+          "count": 21355
+        },
+        {
+          "upper_ns": 200000,
+          "count": 23925
+        },
+        {
+          "upper_ns": 500000,
+          "count": 22715
+        },
+        {
+          "upper_ns": 1000000,
+          "count": 6694
+        },
+        {
+          "upper_ns": 2000000,
+          "count": 1779
+        },
+        {
+          "upper_ns": 3000000,
+          "count": 374
+        },
+        {
+          "upper_ns": 5000000,
+          "count": 365
+        },
+        {
+          "upper_ns": 7500000,
+          "count": 179
+        },
+        {
+          "upper_ns": 10000000,
+          "count": 58
+        },
+        {
+          "upper_ns": 15000000,
+          "count": 98
+        },
+        {
+          "upper_ns": 20000000,
+          "count": 63
+        },
+        {
+          "upper_ns": 30000000,
+          "count": 224
+        },
+        {
+          "upper_ns": 40000000,
+          "count": 120
+        },
+        {
+          "upper_ns": 50000000,
+          "count": 119
+        },
+        {
+          "upper_ns": 60000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 75000000,
+          "count": 1
+        },
+        {
+          "upper_ns": 90000000,
+          "count": 8
+        },
+        {
+          "upper_ns": 100000000,
+          "count": 3
+        },
+        {
+          "upper_ns": 125000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 150000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 200000000,
+          "count": 2
+        },
+        {
+          "upper_ns": 250000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 300000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 400000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 500000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 750000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 1000000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 1500000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 2000000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 3000000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 5000000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 10000000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 30000000000,
+          "count": 0
+        },
+        {
+          "upper_ns": 60000000000,
+          "count": 0
+        }
+      ]
+    },
+    "builds": {
+      "dev": 100000
+    },
+    "pids": {
+      "15820": 100000
+    },
+    "errors": null,
+    "violations": 0,
+    "clean_ends": 100000,
+    "established": 100000,
+    "stop_requested": true,
+    "ack_pending": 0,
+    "note": "aggregated from 1 load generator processes"
+  }
+}

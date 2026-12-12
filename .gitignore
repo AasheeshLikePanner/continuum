@@ -1,0 +1,14 @@
+# build output
+/bin/
+/bench
+/baseline
+/continuum
+/loadgen
+/dashboard
+
+# tooling
+.freebuff/
+
+# os / editor
+.DS_Store
+*.swp

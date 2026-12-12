@@ -1,0 +1,303 @@
+// Package clientproto is an intentionally independent implementation of the
+// Continuum wire format used by the load generator. It does not import the
+// server's protocol package: a shared encoder bug on both sides would make the
+// validator unable to detect that class of corruption.
+package clientproto
+
+import (
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"hash/crc32"
+	"io"
+)
+
+const (
+	Magic      = 0x4e43
+	Version    = 1
+	HeaderSize = 28
+	MaxPayload = 16 * 1024
+	MaxFrame   = HeaderSize + MaxPayload
+
+	TypeHello    = 1
+	TypeWelcome  = 2
+	TypeData     = 3
+	TypeAck      = 4
+	TypeMigrated = 5
+	TypeEnd      = 6
+	TypeError    = 7
+)
+
+var crcTable = crc32.MakeTable(crc32.Castagnoli)
+
+var (
+	ErrShort     = errors.New("client: short frame")
+	ErrMagic     = errors.New("client: bad magic")
+	ErrVersion   = errors.New("client: bad version")
+	ErrType      = errors.New("client: bad type")
+	ErrLength    = errors.New("client: bad payload length")
+	ErrChecksum  = errors.New("client: checksum mismatch")
+	ErrPayload   = errors.New("client: payload pattern mismatch")
+	ErrSequence  = errors.New("client: sequence violation")
+	ErrDigest    = errors.New("client: digest mismatch")
+	ErrSession   = errors.New("client: session mismatch")
+	ErrBadPayload = errors.New("client: malformed control payload")
+)
+
+type Header struct {
+	Type      uint8
+	Flags     uint8
+	Length    uint16
+	Checksum  uint32
+	SessionID uint64
+	Sequence  uint64
+}
+
+func ReadFrame(r io.Reader) (Header, []byte, error) {
+	var h Header
+	var hb [HeaderSize]byte
+	if _, err := io.ReadFull(r, hb[:]); err != nil {
+		if err == io.EOF {
+			return h, nil, io.EOF
+		}
+		return h, nil, fmt.Errorf("read header: %w", err)
+	}
+	if binary.LittleEndian.Uint16(hb[0:2]) != Magic {
+		return h, nil, ErrMagic
+	}
+	if hb[2] != Version {
+		return h, nil, ErrVersion
+	}
+	h.Type = hb[3]
+	if h.Type < TypeHello || h.Type > TypeError {
+		return h, nil, ErrType
+	}
+	h.Length = binary.LittleEndian.Uint16(hb[6:8])
+	if int(h.Length) > MaxPayload {
+		return h, nil, ErrLength
+	}
+	h.Checksum = binary.LittleEndian.Uint32(hb[8:12])
+	h.SessionID = binary.LittleEndian.Uint64(hb[12:20])
+	h.Sequence = binary.LittleEndian.Uint64(hb[20:28])
+	payload := make([]byte, h.Length)
+	if _, err := io.ReadFull(r, payload); err != nil {
+		return h, nil, fmt.Errorf("read payload: %w", err)
+	}
+	if crc32.Checksum(payload, crcTable) != h.Checksum {
+		return h, nil, ErrChecksum
+	}
+	return h, payload, nil
+}
+
+// ReadFrameInto is ReadFrame with a caller-owned payload buffer. The returned
+// payload aliases buf; a steady-state reader can therefore validate frames
+// without allocating. It returns ErrLength rather than growing the buffer.
+func ReadFrameInto(r io.Reader, buf []byte) (Header, []byte, error) {
+	var h Header
+	var hb [HeaderSize]byte
+	if _, err := io.ReadFull(r, hb[:]); err != nil {
+		if err == io.EOF {
+			return h, nil, io.EOF
+		}
+		return h, nil, fmt.Errorf("read header: %w", err)
+	}
+	if binary.LittleEndian.Uint16(hb[0:2]) != Magic {
+		return h, nil, ErrMagic
+	}
+	if hb[2] != Version {
+		return h, nil, ErrVersion
+	}
+	h.Type = hb[3]
+	if h.Type < TypeHello || h.Type > TypeError {
+		return h, nil, ErrType
+	}
+	h.Length = binary.LittleEndian.Uint16(hb[6:8])
+	if int(h.Length) > MaxPayload {
+		return h, nil, ErrLength
+	}
+	if int(h.Length) > len(buf) {
+		return h, nil, fmt.Errorf("%w: payload %d exceeds buffer %d", ErrLength, h.Length, len(buf))
+	}
+	h.Checksum = binary.LittleEndian.Uint32(hb[8:12])
+	h.SessionID = binary.LittleEndian.Uint64(hb[12:20])
+	h.Sequence = binary.LittleEndian.Uint64(hb[20:28])
+	payload := buf[:h.Length]
+	if _, err := io.ReadFull(r, payload); err != nil {
+		return h, nil, fmt.Errorf("read payload: %w", err)
+	}
+	if crc32.Checksum(payload, crcTable) != h.Checksum {
+		return h, nil, ErrChecksum
+	}
+	return h, payload, nil
+}
+
+func EncodeFrame(dst []byte, typ uint8, sessionID, sequence uint64, payload []byte) []byte {
+	var h [HeaderSize]byte
+	binary.LittleEndian.PutUint16(h[0:2], Magic)
+	h[2] = Version
+	h[3] = typ
+	binary.LittleEndian.PutUint16(h[6:8], uint16(len(payload)))
+	binary.LittleEndian.PutUint32(h[8:12], crc32.Checksum(payload, crcTable))
+	binary.LittleEndian.PutUint64(h[12:20], sessionID)
+	binary.LittleEndian.PutUint64(h[20:28], sequence)
+	dst = append(dst, h[:]...)
+	return append(dst, payload...)
+}
+
+type Welcome struct {
+	ProtocolVersion uint16
+	SnapshotVersion uint16
+	SessionID       uint64
+	ServerCookie    uint64
+	IntervalNanos   uint64
+	PayloadBytes    uint32
+	PID             uint32
+	Incarnation     uint32
+	Build           string
+}
+
+func DecodeWelcome(b []byte) (Welcome, error) {
+	var w Welcome
+	if len(b) < 42 {
+		return w, ErrBadPayload
+	}
+	w.ProtocolVersion = binary.LittleEndian.Uint16(b[0:2])
+	w.SnapshotVersion = binary.LittleEndian.Uint16(b[2:4])
+	w.SessionID = binary.LittleEndian.Uint64(b[4:12])
+	w.ServerCookie = binary.LittleEndian.Uint64(b[12:20])
+	w.IntervalNanos = binary.LittleEndian.Uint64(b[20:28])
+	w.PayloadBytes = binary.LittleEndian.Uint32(b[28:32])
+	w.PID = binary.LittleEndian.Uint32(b[32:36])
+	w.Incarnation = binary.LittleEndian.Uint32(b[36:40])
+	n := int(binary.LittleEndian.Uint16(b[40:42]))
+	if len(b) != 42+n || n > 256 {
+		return w, ErrBadPayload
+	}
+	w.Build = string(b[42:])
+	return w, nil
+}
+
+type Migrated struct {
+	ServerCookie uint64
+	PID          uint32
+	Incarnation  uint32
+	Build        string
+}
+
+func DecodeMigrated(b []byte) (Migrated, error) {
+	var m Migrated
+	if len(b) < 18 {
+		return m, ErrBadPayload
+	}
+	m.ServerCookie = binary.LittleEndian.Uint64(b[0:8])
+	m.PID = binary.LittleEndian.Uint32(b[8:12])
+	m.Incarnation = binary.LittleEndian.Uint32(b[12:16])
+	n := int(binary.LittleEndian.Uint16(b[16:18]))
+	if len(b) != 18+n || n > 256 {
+		return m, ErrBadPayload
+	}
+	m.Build = string(b[18:])
+	return m, nil
+}
+
+type Ack struct {
+	Sequence   uint64
+	Digest     uint64
+	RecvMonoNs int64
+	AckMonoNs  int64
+}
+
+func DecodeAck(b []byte) (Ack, error) {
+	if len(b) != 32 {
+		return Ack{}, ErrBadPayload
+	}
+	return Ack{
+		Sequence:   binary.LittleEndian.Uint64(b[0:8]),
+		Digest:     binary.LittleEndian.Uint64(b[8:16]),
+		RecvMonoNs: int64(binary.LittleEndian.Uint64(b[16:24])),
+		AckMonoNs:  int64(binary.LittleEndian.Uint64(b[24:32])),
+	}, nil
+}
+
+func EncodeAck(a Ack) []byte {
+	b := make([]byte, 32)
+	binary.LittleEndian.PutUint64(b[0:8], a.Sequence)
+	binary.LittleEndian.PutUint64(b[8:16], a.Digest)
+	binary.LittleEndian.PutUint64(b[16:24], uint64(a.RecvMonoNs))
+	binary.LittleEndian.PutUint64(b[24:32], uint64(a.AckMonoNs))
+	return b
+}
+
+type End struct {
+	NextSequence uint64
+	Digest       uint64
+	Frames       uint64
+	Bytes        uint64
+}
+
+func DecodeEnd(b []byte) (End, error) {
+	if len(b) != 32 {
+		return End{}, ErrBadPayload
+	}
+	return End{
+		NextSequence: binary.LittleEndian.Uint64(b[0:8]),
+		Digest:       binary.LittleEndian.Uint64(b[8:16]),
+		Frames:       binary.LittleEndian.Uint64(b[16:24]),
+		Bytes:        binary.LittleEndian.Uint64(b[24:32]),
+	}, nil
+}
+
+func EncodeHello(clientID [16]byte, build string) []byte {
+	b := make([]byte, 0, 18+len(build))
+	b = append(b, clientID[:]...)
+	b = binary.LittleEndian.AppendUint16(b, uint16(len(build)))
+	return append(b, build...)
+}
+
+// FillPayload matches the server's documented deterministic generator.
+func FillPayload(dst []byte, sessionID uint64, dir uint8, seq uint64) {
+	x := sessionID ^ (uint64(dir) << 56) ^ (seq * 0x9e3779b97f4a7c15)
+	for i := range dst {
+		x += 0x9e3779b97f4a7c15
+		z := x
+		z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9
+		z = (z ^ (z >> 27)) * 0x94d049bb133111eb
+		z ^= z >> 31
+		dst[i] = byte(z >> 24)
+	}
+}
+
+func CheckPayload(payload []byte, sessionID uint64, dir uint8, seq uint64) bool {
+	x := sessionID ^ (uint64(dir) << 56) ^ (seq * 0x9e3779b97f4a7c15)
+	for i := range payload {
+		x += 0x9e3779b97f4a7c15
+		z := x
+		z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9
+		z = (z ^ (z >> 27)) * 0x94d049bb133111eb
+		z ^= z >> 31
+		if payload[i] != byte(z>>24) {
+			return false
+		}
+	}
+	return true
+}
+
+const (
+	DirClientToServer = 1
+	DirServerToClient = 2
+)
+
+const fnvPrime = 1099511628211
+const fnvOffset = 14695981039346656037
+
+func DigestStep(d, seq uint64, payload []byte) uint64 {
+	d ^= seq
+	d *= fnvPrime
+	for _, c := range payload {
+		d ^= uint64(c)
+		d *= fnvPrime
+	}
+	return d
+}
+
+func InitialDigest() uint64 { return fnvOffset }

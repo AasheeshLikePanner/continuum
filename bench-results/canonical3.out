@@ -1,0 +1,46 @@
+bench: server ready pid=16615
+bench: establishing connections...
+bench: established 100000 connections; warmup 20s
+bench: measured window 300.0s, 10 upgrades every 26s from 14:46:47
+bench: upgrade 1 16615 -> 16677 in 2416.5ms
+bench: upgrade 2 16677 -> 16700 in 2388.9ms
+bench: upgrade 3 16700 -> 16718 in 2273.6ms
+bench: upgrade 4 16718 -> 16735 in 2556.8ms
+bench: upgrade 5 16735 -> 16752 in 2689.5ms
+bench: upgrade 6 16752 -> 16771 in 2753.6ms
+bench: upgrade 7 16771 -> 16788 in 2721.8ms
+bench: upgrade 8 16788 -> 16805 in 2851.5ms
+bench: upgrade 9 16805 -> 16824 in 2787.9ms
+bench: upgrade 10 16824 -> 16841 in 2868.7ms
+bench: measured window complete; stopping load generator
+
+=== Continuum benchmark summary ===
+connections=100000 measured=300.2s upgrades=10
+steady combined=199886 msgs/s  client acked=99999/s  server received=99999/s
+retention min=99.9% avg=100.1%  max RSS=71.5 MiB  fds base/max/final=100021/100022/18
+handoff p99=5.0ms(bucket 3.0-5.0ms) max=20.8ms  ack p99=5.0ms(bucket 3.0-5.0ms)  violations=0 clean=100000/100000
+  [PASS] established connections          target==100000 observed=100000
+  [PASS] verification violations          target== 0 observed=0
+  [PASS] clean END frames                 target==100000 observed=100000
+  [PASS] reconnects                       target== 0 observed=0
+  [PASS] resets                           target== 0 observed=0
+  [PASS] cookie changes                   target== 0 observed=0
+  [PASS] endpoint changes                 target== 0 observed=0
+  [PASS] sequence errors                  target== 0 observed=0/0
+  [PASS] digest errors                    target== 0 observed=0/0
+  [PASS] payload/end mismatches           target== 0 observed=0/0/0
+  [PASS] unacked client frames            target== 0 observed=32686814/32686814
+  [PASS] upgrades completed               target==10 observed=10
+  [PASS] migration ambiguous              target== 0 observed=0
+  [PASS] old processes alive              target== 0 observed=[]
+  [PASS] throughput retention             target=>= 90% observed=99.9%
+  [PASS] handoff p99                      target=< 50ms observed=5.00ms
+  [PASS] handoff max                      target=< 500ms observed=20.85ms
+  [PASS] ACK p99                          target=< 100ms observed=5.00ms
+  [PASS] server RSS                       target=< 1GiB observed=71.5 MiB
+  [PASS] FD peak                          target=limit 100277 observed=100022 (base 100021)
+  [PASS] FD after drain                   target=< 200 observed=18
+  [PASS] active after drain               target== 0 observed=0
+  [PASS] measured duration                target=>= target observed=300.2s
+report: /tmp/ct/canonical3-report.json
+CANONICAL3 EXIT=0

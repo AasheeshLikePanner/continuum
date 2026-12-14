@@ -27,6 +27,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	cp "github.com/aasheesh/continuum/internal/clientproto"
+	"github.com/aasheesh/continuum/internal/monotime"
 	"github.com/aasheesh/continuum/internal/telemetry"
 )
 
@@ -177,13 +178,7 @@ func (m *Metrics) noteBuild(build string, pid uint32) {
 // monotonic on a connection, so a small ordered slice is sufficient and avoids
 // the two per-client maps' allocation churn at 100K connections.
 // monoNow reads the same kernel clock the server stamps into ACK payloads.
-func monoNow() int64 {
-	var ts unix.Timespec
-	if err := unix.ClockGettime(unix.CLOCK_MONOTONIC, &ts); err != nil {
-		panic("loadgen: CLOCK_MONOTONIC unavailable: " + err.Error())
-	}
-	return ts.Nano()
-}
+func monoNow() int64 { return monotime.Now() }
 
 type ackRecord struct {
 	seq      uint64

@@ -10,6 +10,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/aasheesh/continuum/internal/monotime"
 	"github.com/aasheesh/continuum/internal/session"
 	"github.com/aasheesh/continuum/internal/telemetry"
 )
@@ -210,37 +211,46 @@ func (r *Reactor) Start() {
 	<-r.started
 }
 
+// Independent phase slices prevent a timer burst from starving I/O or
+// migration commands. A single syscall or command is never interrupted.
+const phaseSlice = time.Millisecond
+
 func (r *Reactor) loop() {
 	events := make([]unix.EpollEvent, 512)
+	eventHead, eventEnd := 0, 0
 	for {
 		r.drainCommands()
 		if r.stop.Load() {
 			r.shutdown()
 			return
 		}
-		now := monoNow()
-		r.runTimers(now, 512)
-		r.processReady(1024)
+		r.runTimersUntil(monoNow(),512,time.Now().Add(phaseSlice))
+		r.processReadyUntil(512,time.Now().Add(phaseSlice))
 		r.resumeBudgetPaused()
 
-		timeout := r.computeTimeout()
-		n, err := unix.EpollWait(r.epfd, events, timeout)
-		if err != nil {
-			if err == unix.EINTR {
-				continue
+		if eventHead == eventEnd {
+			n,err := unix.EpollWait(r.epfd,events,r.computeTimeout())
+			if err != nil {
+				if err == unix.EINTR {continue}
+				r.loopErr.Store(err)
+				r.shutdown()
+				return
 			}
-			r.loopErr.Store(err)
-			r.shutdown()
-			return
+			eventHead,eventEnd=0,n
 		}
-		for i := 0; i < n; i++ {
-			r.dispatch(events[i])
+		// Keep events already removed from the kernel ready list until
+		// dispatched. Never issue a blocking wait while such work remains.
+		deadline:=time.Now().Add(phaseSlice)
+		for count:=0;eventHead<eventEnd && count<128;count++ {
+			if count>0 && count%8==0 && !time.Now().Before(deadline) {break}
+			r.dispatch(events[eventHead])
+			eventHead++
 		}
 	}
 }
 
 func (r *Reactor) computeTimeout() int {
-	if r.readyHead < len(r.ready) {
+	if len(r.cmds)>0 || r.readyHead < len(r.ready) {
 		return 0
 	}
 	if len(r.budgetPaused) > 0 {
@@ -289,8 +299,10 @@ func (r *Reactor) resumeBudgetPaused() {
 	if r.stats.Counters.QueuedBytes.Load() > r.cfg.GlobalQueuedMax/2 {
 		return
 	}
-	paused := r.budgetPaused
-	r.budgetPaused = nil
+	n:=min(256,len(r.budgetPaused))
+	paused := r.budgetPaused[:n]
+	r.budgetPaused = r.budgetPaused[n:]
+	if len(r.budgetPaused)==0 {r.budgetPaused=nil}
 	for _, tok := range paused {
 		s, ok := r.sessions[tokenSlot(tok)]
 		if !ok || s.token != tok || s.closed || s.removed || !s.budgetPaused {
@@ -303,7 +315,9 @@ func (r *Reactor) resumeBudgetPaused() {
 }
 
 func (r *Reactor) drainCommands() {
-	for {
+	deadline:=time.Now().Add(phaseSlice)
+	for n:=0;n<16;n++ {
+		if n>0 && !time.Now().Before(deadline) {return}
 		select {
 		case c := <-r.cmds:
 			r.apply(c)
@@ -417,7 +431,15 @@ func (r *Reactor) shutdown() {
 }
 
 func (r *Reactor) runTimers(now int64, budget int) {
-	for budget > 0 && len(r.timers) > 0 {
+	r.runTimersUntil(now,budget,time.Time{})
+}
+
+func (r *Reactor) runTimersUntil(now int64,budget int,deadline time.Time) {
+	for count:=0;count<budget && len(r.timers)>0;count++ {
+		if count>0 && count%8==0 && !deadline.IsZero() {
+			if !time.Now().Before(deadline) {return}
+			now=monoNow()
+		}
 		s := r.timers[0]
 		if s.State.NextSendAt > now {
 			return
@@ -430,16 +452,19 @@ func (r *Reactor) runTimers(now int64, budget int) {
 			continue
 		}
 		r.generateData(s, now)
-		budget--
 	}
 }
 
 func (r *Reactor) processReady(budget int) {
-	for budget > 0 && r.readyHead < len(r.ready) {
+	r.processReadyUntil(budget,time.Time{})
+}
+
+func (r *Reactor) processReadyUntil(budget int,deadline time.Time) {
+	for count:=0;count<budget && r.readyHead<len(r.ready);count++ {
+		if count>0 && count%8==0 && !deadline.IsZero() && !time.Now().Before(deadline) {break}
 		tok := r.ready[r.readyHead]
 		r.ready[r.readyHead] = 0
 		r.readyHead++
-		budget--
 		slot := tokenSlot(tok)
 		s, ok := r.sessions[slot]
 		if !ok || s.token != tok || s.closed || s.removed {
@@ -810,13 +835,7 @@ func closeFD(fd int) error {
 // monoNow returns CLOCK_MONOTONIC nanoseconds. Every process on the host
 // shares this clock, so a snapshot's NextSendAt remains meaningful after a
 // process handoff.
-func monoNow() int64 {
-	var ts unix.Timespec
-	if err := unix.ClockGettime(unix.CLOCK_MONOTONIC, &ts); err != nil {
-		return time.Now().UnixNano()
-	}
-	return ts.Nano()
-}
+func monoNow() int64 { return monotime.Now() }
 
 func (r *Reactor) armTraffic() {
 	if r.trafficArmed { return }

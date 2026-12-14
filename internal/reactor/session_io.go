@@ -35,6 +35,7 @@ type Session struct {
 
 	migratedPending bool
 	endSent         bool
+	endHalfClosed bool // drain only; never migrates
 	lastRecvAt      int64 // CLOCK_MONOTONIC ns when the last read returned
 }
 
@@ -366,11 +367,24 @@ func (r *Reactor) maybeFinalize(s *Session) {
 			return
 		}
 	}
-	r.closeSession(s, "drained")
+	// END is an application boundary, not a TCP close. Do not discard
+	// peer ACKs still queued in the kernel. Send FIN and await peer FIN.
+	if !s.endHalfClosed {
+		if err:=unix.Shutdown(s.fd,unix.SHUT_WR);err!=nil{
+			r.closeSession(s,fmt.Sprintf("write: drain shutdown: %v",err))
+			return
+		}
+		s.endHalfClosed=true
+	}
+	if s.State.PeerClosed(){r.closeSession(s,"drained")}
 }
 
 func (r *Reactor) peerEOF(s *Session) {
 	if s.closed || s.removed {
+		return
+	}
+	if len(s.State.Partial)>0 {
+		r.protocolClose(s,fmt.Errorf("protocol: incomplete frame at EOF"))
 		return
 	}
 	s.State.SetFlag(session.FlagPeerClosed, true)

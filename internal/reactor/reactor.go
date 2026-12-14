@@ -560,7 +560,7 @@ func (r *Reactor) readSessionReady(s *Session, allowShort bool) {
 			if allowShort && err==nil && n<len(r.scratch) {break}
 			continue
 		}
-		if n == 0 {
+		if n == 0 && err == nil {
 			r.peerEOF(s)
 			return
 		}

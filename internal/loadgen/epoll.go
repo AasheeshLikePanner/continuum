@@ -26,6 +26,7 @@ type epClient struct{
 	out,partial []byte
 	blocked,readQueued,writeQueued,endPending bool
 	writeWatched bool
+	writeFinished,peerFIN bool
 	token int32
 	dataRemaining int
 	dataStarted int64
@@ -150,10 +151,20 @@ func(e *epClient)flush()error{
 	if len(e.out)==0{
 		e.out=nil
 		if err:=e.watchWrite(false);err!=nil{return err}
-		if e.endPending{e.c.finish(nil,true)}
+		if e.endPending{return e.finishWrite()}
 	}else if !e.writeQueued{
 		e.writeQueued=true;e.owner.writeReady=append(e.owner.writeReady,e)
 	}
+	return nil
+}
+// Do not close until all queued ACKs have entered TCP and peer FIN arrived.
+func(e *epClient)finishWrite()error{
+	if !e.endPending || len(e.out)>0{return nil}
+	if !e.writeFinished{
+		if err:=unix.Shutdown(e.fd,unix.SHUT_WR);err!=nil{return fmt.Errorf("verifier half-close: %w",err)}
+		e.writeFinished=true
+	}
+	if e.peerFIN{e.c.finish(nil,true)}
 	return nil
 }
 func(e *epClient)generate(now int64){
@@ -210,19 +221,19 @@ func(e *epClient)consume(b []byte)error{
 			if err!=nil{return err}
 			ok:=e.deliver(h,p)
 			e.partial=nil
-			if !ok || e.endPending{return nil}
+			if !ok{return nil}
 			continue
 		}
 		h,p,rest,err:=cp.ParseStreamFrame(b)
 		if err==cp.ErrShort{e.partial=append([]byte(nil),b...);return nil}
 		if err!=nil{return err}
-		if !e.deliver(h,p) || e.endPending{return nil}
+		if !e.deliver(h,p){return nil}
 		b=rest
 	}
 	return nil
 }
 func(e *epClient)read(allowShort bool)error{
-	if e.fd<0 || e.endPending{return nil}
+	if e.fd<0 || e.peerFIN{return nil}
 	for i:=0;i<16;i++{
 		n,err:=unix.Read(e.fd,e.owner.scratch)
 		if n>0{
@@ -230,13 +241,23 @@ func(e *epClient)read(allowShort bool)error{
 				if errors.Is(err,cp.ErrChecksum){e.c.m.ServerChecksum.Add(1)}
 				return err
 			}
-			if e.fd<0 || e.endPending{return nil}
+			if e.fd<0{return nil}
 			if allowShort && err==nil && n<len(e.owner.scratch){return nil}
 		}
 		if err==unix.EINTR{continue}
 		if err==unix.EAGAIN{return nil}
-		if err!=nil{return err}
-		if n==0{e.c.m.EOFBeforeEnd.Add(1);return errors.New("EOF before validated END")}
+		if err!=nil{
+			if errors.Is(err,unix.ECONNRESET){e.c.m.Resets.Add(1)}
+			return err
+		}
+		if n==0{
+			if !e.endPending || len(e.partial)>0{
+				e.c.m.EOFBeforeEnd.Add(1)
+				return errors.New("EOF before validated complete END")
+			}
+			e.peerFIN=true
+			return e.finishWrite()
+		}
 	}
 	if !e.readQueued{e.readQueued=true;e.owner.readReady=append(e.owner.readReady,e)}
 	return nil

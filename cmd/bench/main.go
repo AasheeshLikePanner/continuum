@@ -1119,6 +1119,8 @@ func (b *bench) evaluate(rep *report) {
 	add("FD peak", fmt.Sprintf("limit %d", baselineFDs+256), rep.Summary.MaxFDs > 0 && rep.Summary.MaxFDs <= baselineFDs+256, fmt.Sprintf("%d (base %d)", rep.Summary.MaxFDs, baselineFDs))
 	add("FD after drain", "< 200", rep.Summary.FinalFDs >= 0 && rep.Summary.FinalFDs < 200, strconv.Itoa(rep.Summary.FinalFDs))
 	add("active after drain", "= 0", final.Counters["active"] == 0, strconv.FormatInt(final.Counters["active"], 10))
+	add("server graceful drain",fmt.Sprintf("=%d",b.cfg.conns),final.Counters["closed_drain"]==int64(b.cfg.conns),strconv.FormatInt(final.Counters["closed_drain"],10))
+	add("server-side close errors","= 0",final.Counters["closed_read_error"]+final.Counters["closed_write_error"]+final.Counters["closed_epoll"]+final.Counters["closed_protocol"]==0,fmt.Sprintf("read=%d write=%d epoll=%d protocol=%d",final.Counters["closed_read_error"],final.Counters["closed_write_error"],final.Counters["closed_epoll"],final.Counters["closed_protocol"]))
 	add("measured duration", ">= target", rep.Summary.MeasurementSeconds >= b.cfg.duration.Seconds()*0.98, fmt.Sprintf("%.1fs", rep.Summary.MeasurementSeconds))
 
 	all := true

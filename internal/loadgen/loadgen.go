@@ -229,6 +229,7 @@ type client struct {
 	ackFrame   []byte
 
 	expectedServer uint64
+	lastServerDataAt int64
 	serverDigest   uint64
 	migrations     int
 	endSeen        atomic.Bool
@@ -837,10 +838,12 @@ func (c *client) readLoop() {
 				c.finish(nil, false)
 				return
 			}
-			if c.endSeen.Load() {
-				c.finish(nil, true)
+			if c.endSeen.Load() && errors.Is(err,io.EOF) {
+				c.finish(nil,true)
 				return
 			}
+			if errors.Is(err,io.EOF){c.m.EOFBeforeEnd.Add(1)}
+			if errors.Is(err,unix.ECONNRESET){c.m.Resets.Add(1)}
 			if c.m != nil && c.cfg != nil {
 				if ne, ok := err.(net.Error); ok && ne.Timeout() {
 					c.m.Timeouts.Add(1)
@@ -861,6 +864,11 @@ func (c *client) handleFrame(h cp.Header,payload []byte,readAt int64) bool {
 	if h.SessionID != c.session {
 		c.m.ProtocolErrors.Add(1)
 		c.fail(cp.ErrSession)
+		return false
+	}
+	if c.endSeen.Load(){
+		c.m.UnexpectedFrame.Add(1)
+		c.fail(errors.New("frame after validated END"))
 		return false
 	}
 	switch h.Type {
@@ -887,6 +895,8 @@ func (c *client) handleFrame(h cp.Header,payload []byte,readAt int64) bool {
 		}
 		c.serverDigest = cp.DigestStep(c.serverDigest, h.Sequence, payload)
 		c.expectedServer++
+		if c.lastServerDataAt>0{c.m.ServerGap.Observe(readAt-c.lastServerDataAt)}
+		c.lastServerDataAt=readAt
 		c.m.ServerFrames.Add(1)
 		binary.LittleEndian.PutUint64(c.ackPayload[0:8], h.Sequence)
 		binary.LittleEndian.PutUint64(c.ackPayload[8:16], c.serverDigest)
@@ -1016,7 +1026,6 @@ func (c *client) handleFrame(h cp.Header,payload []byte,readAt int64) bool {
 			c.fail(err)
 			return false
 		}
-		c.endSeen.Store(true)
 		if end.NextSequence != c.expectedServer || end.Digest != c.serverDigest ||
 			end.Frames != c.expectedServer || end.Bytes != c.expectedServer*uint64(c.payload) {
 			c.m.EndMismatch.Add(1)
@@ -1025,10 +1034,17 @@ func (c *client) handleFrame(h cp.Header,payload []byte,readAt int64) bool {
 				end.Frames, c.expectedServer, end.Bytes, c.expectedServer*uint64(c.payload)))
 			return false
 		}
-		c.checkFinalAcks()
-		if c.ep!=nil && c.ep.fd>=0 && len(c.ep.out)>0 {c.ep.endPending=true;return true}
-		c.finish(nil, true)
-		return false
+		if !c.checkFinalAcks(){return false}
+		c.endSeen.Store(true)
+		if c.ep!=nil{
+			c.ep.endPending=true
+			if err:=c.ep.finishWrite();err!=nil{c.fail(err);return false}
+			return true
+		}
+		tc,ok:=c.conn.(*net.TCPConn)
+		if !ok {c.fail(errors.New("expected TCP for final half-close"));return false}
+		if err:=tc.CloseWrite();err!=nil{c.fail(err);return false}
+		return true
 	case cp.TypeWelcome:
 		c.m.UnexpectedFrame.Add(1)
 		c.fail(errors.New("unexpected second welcome"))
@@ -1049,11 +1065,11 @@ func(c *client)sameEndpoint()bool{
 	return c.conn.LocalAddr().String()==c.localAddr && c.conn.RemoteAddr().String()==c.remoteAddr
 }
 
-func (c *client) checkFinalAcks() {
+func (c *client) checkFinalAcks() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.sent == 0 {
-		return
+		return true
 	}
 	if !c.ackValid || c.ackedSeq != uint64(c.sent-1) || c.ackedDigest != c.sentDigest {
 		c.m.AckUnackedFinal.Add(1)
@@ -1062,7 +1078,9 @@ func (c *client) checkFinalAcks() {
 		c.err = fmt.Sprintf("final ack reconciliation failed: sent=%d acked=%d valid=%v", c.sent, c.ackedSeq, c.ackValid)
 		c.clean = false
 		c.fail(errors.New(c.err))
+		return false
 	}
+	return true
 }
 
 func (c *client) fail(err error) {

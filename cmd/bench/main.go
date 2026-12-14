@@ -180,6 +180,7 @@ type bench struct {
 	samples  []sample
 	upgrades []upgradeRecord
 	upgradeRunning atomic.Bool
+	drainError string
 }
 
 func main() {
@@ -371,13 +372,16 @@ func (b *bench) run() error {
 	if windowErr != nil { fmt.Fprintf(os.Stderr, "bench: final window sample failed: %v\n", windowErr) }
 	fmt.Println("bench: measured window complete; stopping load generator")
 	if err := b.requestStopLoadgen(); err != nil {
+		b.drainError = err.Error()
 		fmt.Fprintf(os.Stderr, "bench: stop loadgen: %v\n", err)
+		for _, u := range b.lgURLs { _ = postEmpty(u+"/abort", time.Second) }
 	}
 	stopDeadline := time.Now().Add(4 * time.Minute)
 	for i := range b.loadgenDone {
 		select {
 		case err := <-b.loadgenDone[i]:
 			if err != nil {
+				b.drainError += fmt.Sprintf(" shard %d: %v",i,err)
 				fmt.Fprintf(os.Stderr, "bench: loadgen shard %d exit: %v\n", i, err)
 			}
 		case <-time.After(time.Until(stopDeadline)):
@@ -547,7 +551,8 @@ func (b *bench) startLoadgen() error {
 		if err != nil {
 			return err
 		}
-		if b.cfg.deferTraffic { cmd.Env = append(os.Environ(), "CONTINUUM_DEFER_TRAFFIC=1") }
+		cmd.Env = append(os.Environ(),"CONTINUUM_COORDINATED_DRAIN=1")
+		if b.cfg.deferTraffic { cmd.Env = append(cmd.Env, "CONTINUUM_DEFER_TRAFFIC=1") }
 		cmd.Stdout = b.loadgenLogs[i]
 		cmd.Stderr = b.loadgenLogs[i]
 		if err := cmd.Start(); err != nil {
@@ -698,14 +703,47 @@ func (b *bench) appendUpgrade(r upgradeRecord) {
 	b.mu.Unlock()
 }
 
+type drainReady struct {
+	Ready bool `json:"ready"`
+	Failed bool `json:"failed"`
+	Pending int64 `json:"pending"`
+}
+
 func (b *bench) requestStopLoadgen() error {
-	var firstErr error
+	errs := make(chan error,len(b.lgURLs))
 	for _, u := range b.lgURLs {
-		if err := postEmpty(u+"/stop-sending", 10*time.Second); err != nil && firstErr == nil {
-			firstErr = err
-		}
+		go func(url string){ errs <- postEmpty(url+"/stop-sending", 10*time.Second) }(u)
 	}
-	return firstErr
+	var firstErr error
+	for range b.lgURLs {
+		if err := <-errs; err != nil && firstErr == nil { firstErr=err }
+	}
+	if firstErr != nil { return firstErr }
+	return b.drainWhenReady(60*time.Second)
+}
+
+// A single absolute deadline covers the entire barrier, including all
+// shards' admin requests. Failed or missing shards never count as ready.
+func (b *bench) drainWhenReady(limit time.Duration) error {
+	deadline:=time.Now().Add(limit)
+	for time.Now().Before(deadline) {
+		ready:=0
+		for _,u:=range b.lgURLs {
+			remaining:=time.Until(deadline)
+			if remaining<=0 { return errors.New("drain barrier timed out") }
+			var state drainReady
+			if err:=getJSON(u+"/drain-ready",&state,min(remaining,time.Second));err!=nil { continue }
+			if state.Failed {return fmt.Errorf("shard %s failed before drain (pending=%d)",u,state.Pending)}
+			if state.Ready && state.Pending==0 {ready++}
+		}
+		if ready==len(b.lgURLs) && ready>0 {
+			remaining:=time.Until(deadline)
+			if remaining<=0 {return errors.New("drain barrier timed out")}
+			return postEmpty(b.serverURL+"/drain",min(remaining,10*time.Second))
+		}
+		time.Sleep(min(20*time.Millisecond,max(time.Duration(0),time.Until(deadline))))
+	}
+	return errors.New("drain barrier timed out")
 }
 
 func (b *bench) stopLoadgen() {
@@ -988,6 +1026,7 @@ func (b *bench) evaluate(rep *report) {
 	add("digest errors", "= 0", c["ack_digest_failures"]+c["server_checksum"] == 0, fmt.Sprintf("%d/%d", c["ack_digest_failures"], c["server_checksum"]))
 	add("payload/end mismatches", "= 0", c["server_pattern"]+c["server_size"]+c["end_mismatch"] == 0, fmt.Sprintf("%d/%d/%d", c["server_pattern"], c["server_size"], c["end_mismatch"]))
 	add("unacked client frames", "= 0", finalClientFrames == finalAcked, fmt.Sprintf("%d/%d", finalAcked, finalClientFrames))
+	add("coordinated drain", "no errors", b.drainError=="",b.drainError)
 	// Retention alone can pass even at a fraction of the configured load.
 	// Allow at most 1% measurement-window deviation in each direction.
 	clientTarget := float64(b.cfg.conns) * b.cfg.rate

@@ -279,6 +279,11 @@ func Run(cfg Config) error {
 			m.ConnectFailed.Load()+m.HandshakeFail.Load()+m.ReadErrors.Load()+m.WriteErrors.Load())
 	})
 	mux.HandleFunc("/stop-sending", driver.handleStopSending)
+	mux.HandleFunc("/drain-ready",func(w http.ResponseWriter,r *http.Request){
+		state:=driver.drainState.Load()
+		w.Header().Set("Content-Type","application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"ready":state==1,"failed":state==2,"pending":m.ClientSent.Load()-m.ClientFramesAcked.Load()})
+	})
 	mux.HandleFunc("/arm-traffic",func(w http.ResponseWriter,r *http.Request){
 		if r.Method != http.MethodPost { http.Error(w,"POST required",http.StatusMethodNotAllowed); return }
 		if m.Established.Load() != int64(cfg.Conns) { http.Error(w,"not established",http.StatusConflict); return }
@@ -334,7 +339,8 @@ func Run(cfg Config) error {
 	// END arrive before its ACK; that is a harness fault, so it is reported
 	// instead of hidden.
 	var teardownErr error
-	writerDeadline := time.Now().Add(60 * time.Second)
+	writerTimer := time.NewTimer(60*time.Second)
+	defer writerTimer.Stop()
 	writersAlive := 0
 waitWriters:
 	for _, c := range clients {
@@ -343,7 +349,7 @@ waitWriters:
 		}
 		select {
 		case <-c.writerDone:
-		case <-time.After(time.Until(writerDeadline)):
+		case <-writerTimer.C:
 			for _, rest := range clients {
 				if rest == nil || rest.writerDone == nil {
 					continue
@@ -379,7 +385,15 @@ waitWriters:
 		teardownErr = fmt.Errorf("%d client frames were still unacknowledged before drain", pending)
 		fmt.Fprintf(os.Stderr, "loadgen: %v\n", teardownErr)
 	}
-	if cfg.ServerAdmin != "" {
+	// In a multi-shard benchmark only the controller can drain the server.
+	// Each shard advertises its own quiescence; it cannot close other
+	// shards' connections while they still have unacknowledged DATA.
+	if teardownErr == nil {
+		driver.drainState.Store(1)
+	} else {
+		driver.drainState.Store(2)
+	}
+	if os.Getenv("CONTINUUM_COORDINATED_DRAIN") != "1" && cfg.ServerAdmin != "" && teardownErr == nil {
 		postJSON(cfg.ServerAdmin+"/drain", 5*time.Second)
 	}
 	fmt.Fprintf(os.Stderr, "loadgen: awaiting final END frames\n")
@@ -423,6 +437,7 @@ type driver struct {
 	wmu  sync.Mutex
 	lastWindow *telemetry.HistogramView
 	startTraffic <-chan struct{}
+	drainState atomic.Uint32
 	stopSend chan struct{}
 	stopOnce *sync.Once
 	closing *atomic.Bool
@@ -728,13 +743,19 @@ func (c *client) writeLoop() {
 		// filled after the write completes, separating syscall time from
 		// server/transport time.
 		c.mu.Lock()
+		// Bound queued acknowledgement metadata before allocating. A missed
+		// offered slot is explicitly counted, not silently sent later.
+		if len(c.inflight) >= 64 {
+			c.mu.Unlock()
+			now := time.Now()
+			missed := int64(now.Sub(next)/interval)+1
+			if missed < 1 { missed=1 }
+			c.m.MissedSchedules.Add(missed)
+			next = next.Add(time.Duration(missed)*interval)
+			continue
+		}
 		c.sentDigest = cp.DigestStep(c.sentDigest, seq, c.payloadBuf)
 		c.inflight = append(c.inflight, ackRecord{seq: seq, digest: c.sentDigest, intended: intended})
-		if len(c.inflight) > 65536 {
-			c.mu.Unlock()
-			c.fail(errors.New("too many unacknowledged client frames"))
-			return
-		}
 		c.mu.Unlock()
 
 		w0 := monoNow()

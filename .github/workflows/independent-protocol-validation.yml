@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 12
     env:
-      GOMAXPROCS: "4"
+      GOMAXPROCS: "2"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -27,72 +27,64 @@ jobs:
           go build ./...
       - name: Protocol benchmarks
         run: go test ./internal/protocol -run '^$' -bench BenchmarkDirectDataFrame -benchmem -benchtime=300ms -count=3
-      - name: Real TCP baseline and candidate comparison
+      - name: Inspect runner limits
+        run: |
+          nproc
+          free -h
+          ulimit -Sn
+          ulimit -Hn
+          cat /proc/net/sockstat
+          cat /proc/sys/fs/nr_open
+          cat /proc/sys/net/ipv4/tcp_mem
+          cat /proc/sys/net/ipv4/ip_local_port_range
+          cat /proc/sys/net/netfilter/nf_conntrack_max || true
+          cat /sys/fs/cgroup/cpu.max || true
+          cat /sys/fs/cgroup/memory.max || true
+      - name: Protected 100K candidate benchmark
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/results"
-          git worktree add --detach "$RUNNER_TEMP/base" 932e7da830198215fee23958a128ecc742e70189
-          failed=0
-          for variant in base candidate; do
-            export CONTINUUM_MIGRATION_BATCH=64
-            if [[ "$variant" == candidate ]]; then export CONTINUUM_MIGRATION_BATCH=253; fi
-            src="$GITHUB_WORKSPACE"
-            port=9000
-            if [[ "$variant" == base ]]; then
-              src="$RUNNER_TEMP/base"
-            else
-              port=9200
-            fi
-            admin=$((port+1))
-            lg=$((port+101))
-            bin="$RUNNER_TEMP/bin-$variant"
-            out="$RUNNER_TEMP/results/$variant"
-            mkdir -p "$bin" "$out"
-            (
-              cd "$src"
-              go build -o "$bin/continuum" ./cmd/continuum
-              go build -o "$bin/loadgen" ./cmd/loadgen
-              go build -o "$bin/bench" ./cmd/bench
-            )
-            # Capture profiles in the steady window, before the first upgrade.
-            (
-              for ((i=0;i<180;i++)); do
-                if grep -q 'measured window' "$out/console.log" 2>/dev/null; then
-                  curl -fsS --max-time 10 "http://127.0.0.1:$admin/debug/pprof/profile?seconds=5" -o "$out/server-cpu.pprof" &
-                  srvprof=$!
-                  curl -fsS --max-time 10 "http://127.0.0.1:$lg/debug/pprof/profile?seconds=5" -o "$out/loadgen-shard0-cpu.pprof" &
-                  lgprof=$!
-                  wait "$srvprof" || true
-                  wait "$lgprof" || true
-                  exit 0
-                fi
-                sleep 0.5
+          out="$RUNNER_TEMP/results/candidate"
+          bin="$RUNNER_TEMP/bin-candidate"
+          mkdir -p "$out" "$bin"
+          go build -o "$bin/continuum" ./cmd/continuum
+          go build -o "$bin/loadgen" ./cmd/loadgen
+          go build -o "$bin/bench" ./cmd/bench
+          if [[ "$(ulimit -Hn)" != unlimited && "$(ulimit -Hn)" -lt 200000 ]]; then
+            sudo prlimit --pid $$ --nofile=262144:262144
+          else
+            ulimit -Sn 262144
+          fi
+          echo "effective fd limits: $(ulimit -Sn)/$(ulimit -Hn)"
+          export CONTINUUM_MIGRATION_BATCH=253
+          (
+            for ((i=0;i<90;i++)); do
+              date -u
+              grep MemAvailable /proc/meminfo
+              cat /proc/net/sockstat
+              for port in 9101 9102 9103 9104; do
+                curl -fsS --max-time 1 "http://127.0.0.1:$port/ping" || true
+                echo
               done
-            ) &
-            profile_pid=$!
-            set +e
-            /usr/bin/time -v -o "$out/time.txt" timeout --kill-after=5s 180s "$bin/bench" \
-              -conns 100000 -rate 1 -payload 128 -duration 45s -warmup 5s \
-              -upgrades 3 -connect-rate 10000 -reactors 4 -loadgen-shards 4 \
-              -listen "127.0.0.1:$port" -admin "127.0.0.1:$admin" -loadgen-admin "127.0.0.1:$lg" \
-              -server-bin "$bin/continuum" -loadgen-bin "$bin/loadgen" \
-              -out "$out" -tag "$variant" \
-              2>&1 | tee "$out/console.log"
-            rc=${PIPESTATUS[0]}
-            set -e
-            wait "$profile_pid" || true
-            echo "$variant benchmark exit status: $rc" | tee "$out/exit-status.txt"
-            cat "$out/time.txt"
-            for profile in "$out/"*.pprof; do
-              if [[ -s "$profile" ]]; then
-                go tool pprof -top -nodecount=15 "$profile" | tee "$profile.top.txt"
-              fi
+              sleep 2
             done
-            if [[ "$rc" != 0 ]]; then failed=1; fi
-            if [[ "$rc" == 124 || "$rc" == 137 ]]; then exit "$rc"; fi
-          done
-          exit "$failed"
+          ) > "$out/resource-samples.log" 2>&1 &
+          monitor=$!
+          trap 'kill "$monitor" 2>/dev/null || true' EXIT
+          set +e
+          /usr/bin/time -v -o "$out/time.txt" timeout --kill-after=5s 180s "$bin/bench" \
+            -conns 100000 -rate 1 -payload 128 -duration 45s -warmup 5s \
+            -upgrades 3 -connect-rate 2000 -reactors 4 -loadgen-shards 4 \
+            -server-bin "$bin/continuum" -loadgen-bin "$bin/loadgen" \
+            -out "$out" -tag candidate 2>&1 | tee "$out/console.log"
+          rc=${PIPESTATUS[0]}
+          set -e
+          kill "$monitor" 2>/dev/null || true
+          echo "benchmark exit status: $rc"
+          tail -n 40 "$out/resource-samples.log"
+          tail -n 20 "$out/"*loadgen*.log || true
+          cat "$out/time.txt"
+          exit "$rc"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

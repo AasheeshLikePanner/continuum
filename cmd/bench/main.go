@@ -260,9 +260,17 @@ func (b *bench) run() error {
 		return err
 	}
 	fmt.Println("bench: establishing connections...")
+	lastEstablishLog := time.Time{}
 	deadline := time.Now().Add(4 * time.Minute)
 	for {
 		p, err := b.ping()
+		if time.Since(lastEstablishLog) >= 5*time.Second {
+			fmt.Printf("bench: establishment %d/%d sent=%d received=%d violations=%d err=%v\n", p.Established, b.cfg.conns, p.Sent, p.Received, p.Violations, err)
+			lastEstablishLog = time.Now()
+		}
+		if err == nil && p.Violations > 0 {
+			return fmt.Errorf("establishment has %d verification violations", p.Violations)
+		}
 		if err == nil && p.Established == int64(b.cfg.conns) {
 			break
 		}

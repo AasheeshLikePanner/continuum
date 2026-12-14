@@ -449,6 +449,9 @@ func (d *driver) establish(clients []*client) error {
 	interval := time.Duration(float64(time.Second) / float64(d.cfg.ConnectRate))
 	start := time.Now()
 	for i := 0; i < d.cfg.Conns; i++ {
+		// No reconnect/replacement is allowed: an irreversible failure
+		// makes this run invalid. Stop issuing additional connection jobs.
+		if fatal.Load() { break }
 		if interval > 0 {
 			want := start.Add(time.Duration(i) * interval)
 			if wait := time.Until(want); wait > 0 {
@@ -647,7 +650,13 @@ func (c *client) writeFrame(frame []byte) error {
 func (c *client) writeLoop() {
 	defer close(c.writerDone)
 	interval := c.interval
-	phase := time.Duration(c.session % uint64(interval))
+	// Use an independently mixed phase so consecutive IDs do not create
+	// synchronized send bursts. Preserve the original slot on lateness.
+	x := c.session ^ 0x6a09e667f3bcc909
+	x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9
+	x = (x ^ (x >> 27)) * 0x94d049bb133111eb
+	x ^= x >> 31
+	phase := time.Duration(x % uint64(interval))
 	next := time.Now().Add(phase)
 	timer := time.NewTimer(time.Hour)
 	if !timer.Stop() {

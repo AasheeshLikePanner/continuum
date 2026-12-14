@@ -33,31 +33,64 @@ jobs:
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/results"
           git worktree add --detach "$RUNNER_TEMP/base" a5759688fff93ec84d46fe1b180863fb45243095
+          failed=0
           for variant in base candidate; do
             src="$GITHUB_WORKSPACE"
-            if [[ "$variant" == base ]]; then src="$RUNNER_TEMP/base"; fi
+            port=9000
+            if [[ "$variant" == base ]]; then
+              src="$RUNNER_TEMP/base"
+            else
+              port=9200
+            fi
+            admin=$((port+1))
+            lg=$((port+101))
             bin="$RUNNER_TEMP/bin-$variant"
-            mkdir -p "$bin" "$RUNNER_TEMP/results/$variant"
+            out="$RUNNER_TEMP/results/$variant"
+            mkdir -p "$bin" "$out"
             (
               cd "$src"
               go build -o "$bin/continuum" ./cmd/continuum
               go build -o "$bin/loadgen" ./cmd/loadgen
               go build -o "$bin/bench" ./cmd/bench
             )
+            # Capture profiles in the steady window, before the first upgrade.
+            (
+              for ((i=0;i<100;i++)); do
+                if grep -q 'measured window' "$out/console.log" 2>/dev/null; then
+                  curl -fsS --max-time 10 "http://127.0.0.1:$admin/debug/pprof/profile?seconds=5" -o "$out/server-cpu.pprof" &
+                  srvprof=$!
+                  curl -fsS --max-time 10 "http://127.0.0.1:$lg/debug/pprof/profile?seconds=5" -o "$out/loadgen-shard0-cpu.pprof" &
+                  lgprof=$!
+                  wait "$srvprof" || true
+                  wait "$lgprof" || true
+                  exit 0
+                fi
+                sleep 0.5
+              done
+            ) &
+            profile_pid=$!
             set +e
-            timeout --kill-after=5s 100s "$bin/bench" \
-              -conns 2000 -rate 1 -payload 128 -duration 20s -warmup 3s \
-              -upgrades 2 -connect-rate 2000 -reactors 2 -loadgen-shards 2 \
+            /usr/bin/time -v -o "$out/time.txt" timeout --kill-after=5s 110s "$bin/bench" \
+              -conns 20000 -rate 1 -payload 128 -duration 30s -warmup 3s \
+              -upgrades 3 -connect-rate 4000 -reactors 2 -loadgen-shards 2 \
+              -listen "127.0.0.1:$port" -admin "127.0.0.1:$admin" -loadgen-admin "127.0.0.1:$lg" \
               -server-bin "$bin/continuum" -loadgen-bin "$bin/loadgen" \
-              -out "$RUNNER_TEMP/results/$variant" -tag "$variant" \
-              2>&1 | tee "$RUNNER_TEMP/results/$variant/console.log"
+              -out "$out" -tag "$variant" \
+              2>&1 | tee "$out/console.log"
             rc=${PIPESTATUS[0]}
             set -e
-            echo "$variant benchmark exit status: $rc" | tee "$RUNNER_TEMP/results/$variant/exit-status.txt"
-            # A short exploratory run may not pass the canonical 100K gates.
-            # Do not silently report a failed invocation as a passing benchmark.
+            wait "$profile_pid" || true
+            echo "$variant benchmark exit status: $rc" | tee "$out/exit-status.txt"
+            cat "$out/time.txt"
+            for profile in "$out/"*.pprof; do
+              if [[ -s "$profile" ]]; then
+                go tool pprof -top -nodecount=15 "$profile" | tee "$profile.top.txt"
+              fi
+            done
+            if [[ "$rc" != 0 ]]; then failed=1; fi
             if [[ "$rc" == 124 || "$rc" == 137 ]]; then exit "$rc"; fi
           done
+          exit "$failed"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

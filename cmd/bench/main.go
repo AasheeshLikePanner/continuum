@@ -91,6 +91,7 @@ type upgradeRecord struct {
 	CompletedAt time.Time `json:"completed_at"`
 	ObservedMs  float64   `json:"observed_handoff_ms"`
 	HandoffP99  int64     `json:"handoff_p99_ns"`
+	HandoffCount int64 `json:"handoff_count"`
 	HandoffMax  int64     `json:"handoff_max_ns"`
 	WindowStart time.Time `json:"window_start"`
 	WindowEnd   time.Time `json:"window_end"`
@@ -752,7 +753,11 @@ func (b *bench) doUpgrade() {
 			rec.ToPID = st.Owner.PID
 			rec.CompletedAt = time.Now()
 			rec.ObservedMs = float64(rec.CompletedAt.Sub(rec.RequestedAt).Microseconds()) / 1000
-			rec.HandoffP99 = st.Handoff.P99Ns
+			count,p99,err:=handoffDelta(before.Handoff,st.Handoff)
+			if err!=nil{rec.Error="handoff history: "+err.Error()}
+			rec.HandoffCount=count
+			rec.HandoffP99=p99
+			// Cumulative max is a conservative bound for every upgrade.
 			rec.HandoffMax = st.Handoff.MaxNs
 			rec.WindowEnd = rec.CompletedAt.Add(2 * time.Second)
 			time.Sleep(2 * time.Second)
@@ -1159,6 +1164,13 @@ func (b *bench) evaluate(rep *report) {
 	// a false failure and as pass would be a false success.
 	if b.cfg.upgrades > 0 {
 		add("throughput retention", ">= 90%", rep.Summary.MinRetention >= 90, fmt.Sprintf("%.1f%%", rep.Summary.MinRetention))
+		allPerUpgrade:=len(rep.Upgrades)==b.cfg.upgrades
+		var worst int64
+		for _,u:=range rep.Upgrades{
+			worst=max(worst,u.HandoffP99)
+			if u.Error!=""||u.HandoffCount!=int64(b.cfg.conns)||u.HandoffP99<=0||u.HandoffP99>=50_000_000{allPerUpgrade=false}
+		}
+		add("each upgrade handoff count and p99",fmt.Sprintf("%d observations per upgrade; p99 < 50ms",b.cfg.conns),allPerUpgrade,fmt.Sprintf("worst per-upgrade p99 %.2fms",float64(worst)/1e6))
 		add("handoff p99", "< 50ms", handoff.P99Ns > 0 && handoff.P99Ns < 50_000_000, fmt.Sprintf("%.2fms", float64(handoff.P99Ns)/1e6))
 		add("handoff max", "< 500ms", handoff.MaxNs > 0 && handoff.MaxNs < 500_000_000, fmt.Sprintf("%.2fms", float64(handoff.MaxNs)/1e6))
 	} else {

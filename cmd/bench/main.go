@@ -53,6 +53,7 @@ type serverStats struct {
 }
 
 type pong struct {
+	Build string `json:"build"`
 	Established int64 `json:"established"`
 	Sent        int64 `json:"sent"`
 	Acked       int64 `json:"acked"`
@@ -167,6 +168,7 @@ type bench struct {
 		requestTO    time.Duration
 		deferTraffic bool
 		loadgenEpoll bool
+		remoteInventory string
 	}
 
 	outDir string
@@ -185,6 +187,10 @@ type bench struct {
 	upgradeRunning atomic.Bool
 	drainError string
 	sourceIPs [][]string
+	remote []remoteShard
+	remoteBuilds []string
+	remoteResults []*os.File
+	serverDone chan error
 }
 
 func main() {
@@ -213,6 +219,7 @@ func main() {
 	flag.IntVar(&b.cfg.serverProcs,"server-procs",0,"GOMAXPROCS for owner and successors; zero inherits environment")
 	flag.IntVar(&b.cfg.loadgenProcs,"loadgen-procs",0,"GOMAXPROCS per independent loadgen; zero inherits environment")
 	flag.BoolVar(&b.cfg.loadgenEpoll,"loadgen-epoll",false,"use independent epoll verifier instead of per-connection goroutines")
+	flag.StringVar(&b.cfg.remoteInventory,"remote-loadgens","","JSON inventory of SSH load-generator hosts (single local server)")
 	flag.Parse()
 
 	b.outDir = b.cfg.outDir
@@ -220,6 +227,9 @@ func main() {
 	if b.cfg.loadgenEpoll && !b.cfg.deferTraffic {fatalf("epoll verifier requires -defer-traffic")}
 	if b.cfg.conns <= 0 || b.cfg.upgrades < 0 || b.cfg.duration < 10*time.Second {
 		fatalf("invalid benchmark configuration")
+	}
+	if b.cfg.remoteInventory != "" {
+		if err := b.configureRemote(); err != nil { fatalf("remote inventory: %v", err) }
 	}
 	if b.cfg.shards < 1 {
 		b.cfg.shards = 1
@@ -254,8 +264,8 @@ func (b *bench) run() error {
 	if err := b.prepare(); err != nil {
 		return err
 	}
-	defer b.stopLoadgen()
 	defer b.stopServer()
+	defer b.stopLoadgen()
 
 	// Refuse to benchmark an unrelated process already on the admin port.
 	if _, err := b.stats(); err == nil {
@@ -421,6 +431,7 @@ func (b *bench) run() error {
 		if err := json.Unmarshal(lgBytes, &part); err != nil {
 			return fmt.Errorf("decode loadgen result %d: %w", i, err)
 		}
+		if len(b.remote)>0 && (part.Config.Build!=b.remoteBuilds[i] || part.Config.Conns!=splitConns(b.cfg.conns,b.cfg.shards)[i]) { return fmt.Errorf("shard %d result identity or configuration mismatch",i) }
 		parts = append(parts, part)
 	}
 	finalLoad, err := mergeLoadgenResults(parts)
@@ -519,15 +530,19 @@ func (b *bench) startServer() error {
 	if b.cfg.deferTraffic { cmd.Env = append(cmd.Env, "CONTINUUM_DEFER_TRAFFIC=1") }
 	cmd.Stdout = b.serverLog
 	cmd.Stderr = b.serverLog
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("start server: %w", err)
 	}
 	b.serverCmd = cmd
+	b.serverDone = make(chan error,1)
+	go func(){ b.serverDone <- cmd.Wait() }()
 	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
-		if _, err := b.stats(); err == nil {
+		if st, err := b.stats(); err == nil && st.Owner.PID == cmd.Process.Pid {
 			return nil
 		}
+		select { case err := <-b.serverDone: return fmt.Errorf("server exited at startup: %v",err); default: }
 		time.Sleep(200 * time.Millisecond)
 	}
 	return errors.New("server did not become healthy")
@@ -535,7 +550,9 @@ func (b *bench) startServer() error {
 
 func (b *bench) startLoadgen() error {
 	conns := splitConns(b.cfg.conns, b.cfg.shards)
-	plan,err:=loopbackSourcePlan(b.cfg.listen,conns)
+	var plan [][]string
+	var err error
+	if len(b.remote)>0 { for _, r := range b.remote { plan=append(plan,r.SourceIPs) } } else { plan,err=loopbackSourcePlan(b.cfg.listen,conns) }
 	if err!=nil{return err}
 	b.sourceIPs=plan
 	fmt.Printf("bench: disjoint source IP plan: %v\n",plan)
@@ -560,6 +577,10 @@ func (b *bench) startLoadgen() error {
 			"--server-admin", b.serverURL,
 			"--source-ips", strings.Join(plan[i],","),
 			"--json", jsonPath,
+		}
+		if len(b.remote)>0 {
+			if err:=b.startRemote(i,addr,conns[i]);err!=nil{return err}
+			continue
 		}
 		cmd, err := commandWithCPUs(b.cfg.loadgenCPUs, b.cfg.loadgenBin, args...)
 		if err != nil {
@@ -644,11 +665,12 @@ func (b *bench) stats() (serverStats, error) {
 
 func (b *bench) ping() (pong, error) {
 	var total pong
-	for _, u := range b.lgURLs {
+	for i, u := range b.lgURLs {
 		var p pong
 		if err := getJSON(u+"/ping", &p, b.cfg.requestTO); err != nil {
 			return total, err
 		}
+		if len(b.remote)>0 && p.Build != b.remoteBuilds[i] { return total,fmt.Errorf("shard %d identity mismatch",i) }
 		total.Established += p.Established
 		total.Sent += p.Sent
 		total.Acked += p.Acked
@@ -763,9 +785,13 @@ func (b *bench) drainWhenReady(limit time.Duration) error {
 }
 
 func (b *bench) stopLoadgen() {
-	for _, cmd := range b.loadgenCmds {
+	for i, cmd := range b.loadgenCmds {
 		if cmd == nil || cmd.Process == nil {
 			continue
+		}
+		if len(b.remote)>0 {
+			var p pong
+			if getJSON(b.lgURLs[i]+"/ping",&p, time.Second)==nil && p.Build==b.remoteBuilds[i] { _=postEmpty(b.lgURLs[i]+"/abort",time.Second) }
 		}
 		_ = cmd.Process.Signal(syscall.SIGTERM)
 		time.Sleep(200 * time.Millisecond)
@@ -774,17 +800,17 @@ func (b *bench) stopLoadgen() {
 }
 
 func (b *bench) stopServer() {
-	// The current owner may be a successor process, not the one started by
-	// exec.Cmd. Ask the admin endpoint who owns the listener now and stop that
-	// PID, then make sure the originally started process is gone too.
-	if st, err := b.stats(); err == nil && st.Owner.PID > 0 {
-		_ = syscall.Kill(st.Owner.PID, syscall.SIGTERM)
+	// Only signal the process group that this benchmark created. A failed
+	// startup must never terminate an unrelated service on the admin port.
+	if b.serverCmd == nil || b.serverCmd.Process == nil { return }
+	pgid := b.serverCmd.Process.Pid
+	_ = syscall.Kill(-pgid, syscall.SIGTERM)
+	deadline := time.Now().Add(2*time.Second)
+	for time.Now().Before(deadline) {
+		if syscall.Kill(-pgid,0)==syscall.ESRCH { return }
+		time.Sleep(50*time.Millisecond)
 	}
-	if b.serverCmd != nil && b.serverCmd.Process != nil {
-		_ = b.serverCmd.Process.Signal(syscall.SIGTERM)
-		time.Sleep(300 * time.Millisecond)
-		_ = b.serverCmd.Process.Kill()
-	}
+	_ = syscall.Kill(-pgid, syscall.SIGKILL)
 }
 
 func getJSON(url string, out any, timeout time.Duration) error {
@@ -852,7 +878,7 @@ func (b *bench) buildReport(started, measureStart time.Time, elapsed time.Durati
 			"reactors": b.cfg.reactors, "interval": b.cfg.interval.String(),
 			"server_cpus": b.cfg.serverCPUs, "loadgen_cpus": b.cfg.loadgenCPUs,
 			"server_procs": b.cfg.serverProcs, "loadgen_procs": b.cfg.loadgenProcs,
-			"source_ips_by_shard":b.sourceIPs,
+			"source_ips_by_shard":b.sourceIPs, "remote_loadgens":b.remote,
 			"loadgen_shards": b.cfg.shards,
 			"measure_start": measureStart, "defer_traffic": b.cfg.deferTraffic, "loadgen_epoll": b.cfg.loadgenEpoll,
 		},

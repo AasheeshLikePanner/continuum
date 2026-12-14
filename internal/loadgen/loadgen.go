@@ -48,6 +48,7 @@ type Config struct {
 	CSVPath        string
 	Build          string
 	Epoll bool // independent bounded event-loop verifier
+	RemoteClock bool // timestamps on server and client have different origins
 }
 
 func (c *Config) defaults() {
@@ -244,6 +245,7 @@ type client struct {
 func Run(cfg Config) error {
 	cfg.defaults()
 	cfg.Epoll = os.Getenv("CONTINUUM_LOADGEN_EPOLL") == "1"
+	cfg.RemoteClock = os.Getenv("CONTINUUM_REMOTE_CLOCK") == "1"
 	if cfg.Epoll && (os.Getenv("CONTINUUM_DEFER_TRAFFIC") != "1" || os.Getenv("CONTINUUM_COORDINATED_DRAIN") != "1") {return errors.New("epoll verifier requires coordinated traffic and drain")}
 	m := newMetrics()
 	stopSend := make(chan struct{})
@@ -273,8 +275,8 @@ func Run(cfg Config) error {
 	mux.HandleFunc("/stats", driver.handleStats)
 	mux.HandleFunc("/ping", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = fmt.Fprintf(w, `{"established":%d,"sent":%d,"acked":%d,"received":%d,"finished":%d,"clean":%d,"violations":%d}`,
-			m.Established.Load(), m.ClientSent.Load(), m.ClientFramesAcked.Load(), m.ServerFrames.Load(),
+		_, _ = fmt.Fprintf(w, `{"build":%q,"established":%d,"sent":%d,"acked":%d,"received":%d,"finished":%d,"clean":%d,"violations":%d}`,
+			cfg.Build, m.Established.Load(), m.ClientSent.Load(), m.ClientFramesAcked.Load(), m.ServerFrames.Load(),
 			m.Finished.Load(), m.CleanEnds.Load(),
 			m.ConnectFailed.Load()+m.HandshakeFail.Load()+m.ReadErrors.Load()+m.WriteErrors.Load())
 	})
@@ -956,6 +958,12 @@ func (c *client) handleFrame(h cp.Header,payload []byte,readAt int64) bool {
 		if serverProc < 0 {
 			c.m.ServerProcNeg.Add(1)
 		}
+		if c.cfg != nil && c.cfg.RemoteClock {
+			// Server processing is within one clock domain. End-to-end ACK
+			// latency is measured on the client, but one-way clock subtraction
+			// between distinct machines is not valid.
+			if serverProc >= 0 { c.m.ServerProc.Observe(serverProc) }
+		} else {
 		if downstream < 0 {
 			c.m.DownstreamNeg.Add(1)
 		}
@@ -973,6 +981,7 @@ func (c *client) handleFrame(h cp.Header,payload []byte,readAt int64) bool {
 			}
 		} else if rec.sent != 0 {
 			c.m.ClockAnomalies.Add(1)
+		}
 		}
 		c.m.AckProcess.Observe(monoNow() - readAt)
 	case cp.TypeMigrated:

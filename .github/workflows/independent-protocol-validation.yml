@@ -57,62 +57,31 @@ jobs:
             -upgrades 2 -connect-rate 2000 -reactors 2 -loadgen-shards 2 -loadgen-epoll \
             -listen 127.0.0.1:9200 -admin 127.0.0.1:9201 -loadgen-admin 127.0.0.1:9301 \
             -server-bin "$bin/continuum" -loadgen-bin "$bin/loadgen" -out "$out" -tag smoke
-      - name: Demand-driven EPOLLOUT comparison at 100K
+      - name: SSH verifier integration (same-host smoke, not scale evidence)
         shell: bash
         run: |
           set -euo pipefail
-          bin="$RUNNER_TEMP/scale-bin"
-          mkdir -p "$bin"
-          go build -o "$bin/continuum" ./cmd/continuum
-          go build -o "$bin/loadgen" ./cmd/loadgen
-          go build -o "$bin/bench" ./cmd/bench
-          sudo prlimit --pid $$ --nofile=262144:262144
-          mapfile -t cpus < <(python3 -c 'import os; print(*sorted(os.sched_getaffinity(0)),sep=chr(10))')
-          if [[ "${#cpus[@]}" -lt 4 ]]; then echo "need four available CPUs"; exit 1; fi
-          server="${cpus[0]},${cpus[1]}"
-          clients="${cpus[2]},${cpus[3]}"
-          shared="$server,$clients"
-          echo "shared=$shared server=$server clients=$clients"
-          export CONTINUUM_SHORT_READ=1
-          export CONTINUUM_MIGRATION_BATCH=253
-          export CONTINUUM_MIGRATION_WORKERS=2
-          failed=0
-          trial=0
-          for mode in permanent demand; do
-            trial=$((trial+1))
-            port=$((10000+200*trial))
-            admin=$((port+1))
-            lg=$((port+101))
-            out="$RUNNER_TEMP/results/$trial-$mode"
-            mkdir -p "$out"
-            sc="$shared"; lc="$shared"
-            export CONTINUUM_DYNAMIC_OUT=0
-            if [[ "$mode" == demand ]]; then export CONTINUUM_DYNAMIC_OUT=1; fi
-            echo "TRIAL $trial mode=$mode server=$sc loadgen=$lc"
-            for f in /proc/stat /proc/softirqs /proc/net/netstat /proc/net/snmp /proc/net/sockstat /proc/meminfo; do
-              cat "$f" > "$out/before-$(basename "$f").txt"
-            done
-            set +e
-            /usr/bin/time -v -o "$out/time.txt" timeout --kill-after=5s 180s "$bin/bench" \
-              -conns 100000 -rate 1 -payload 128 -duration 45s -warmup 5s -defer-traffic \
-              -upgrades 3 -connect-rate 4000 -reactors 2 -loadgen-shards 2 \
-              -server-procs 2 -loadgen-procs 1 -loadgen-epoll \
-              -server-cpus "$sc" -loadgen-cpus "$lc" \
-              -listen "127.0.0.1:$port" -admin "127.0.0.1:$admin" -loadgen-admin "127.0.0.1:$lg" \
-              -server-bin "$bin/continuum" -loadgen-bin "$bin/loadgen" \
-              -out "$out" -tag "$mode" \
-              2>&1 | tee "$out/console.log"
-            rc=${PIPESTATUS[0]}
-            set -e
-            for f in /proc/stat /proc/softirqs /proc/net/netstat /proc/net/snmp /proc/net/sockstat /proc/meminfo; do
-              cat "$f" > "$out/after-$(basename "$f").txt"
-            done
-            echo "$mode trial $trial benchmark exit status: $rc"
-            cat "$out/time.txt"
-            if [[ "$rc" != 0 ]]; then failed=1; fi
-            if [[ "$rc" == 124 || "$rc" == 137 ]]; then exit "$rc"; fi
-          done
-          exit "$failed"
+          bin="$RUNNER_TEMP/smoke-bin"
+          tmp="$(mktemp -d)"
+          trap 'if test -f "$tmp/sshd.pid"; then sudo kill "$(cat "$tmp/sshd.pid")" || true; fi; rm -rf "$tmp"' EXIT
+          command -v sshd || { echo "sshd missing"; exit 1; }
+          ssh-keygen -q -t ed25519 -N "" -f "$tmp/client"
+          ssh-keygen -q -t ed25519 -N "" -f "$tmp/host"
+          cp "$tmp/client.pub" "$tmp/authorized_keys"
+          mkdir -p "$HOME/.ssh" /tmp
+          chmod 700 "$HOME/.ssh"
+          sudo mkdir -p /run/sshd
+          sudo /usr/sbin/sshd -f /dev/null -o "HostKey=$tmp/host" -o "PidFile=$tmp/sshd.pid" -o "Port=22222" -o "ListenAddress=127.0.0.1" -o "AuthorizedKeysFile=$tmp/authorized_keys" -o StrictModes=no -o PasswordAuthentication=no -o AllowTcpForwarding=yes -o UsePAM=yes
+          printf 'Host continuum-ssh-smoke\n  HostName 127.0.0.1\n  Port 22222\n  User %s\n  IdentityFile %s/client\n  UserKnownHostsFile %s/known_hosts\n  IdentitiesOnly yes\n' "$USER" "$tmp" "$tmp" >> "$HOME/.ssh/config"
+          ssh-keyscan -p 22222 127.0.0.1 > "$tmp/known_hosts" 2>/dev/null
+          ip="$(hostname -I | awk '{print $1}')"
+          test -n "$ip"
+          python3 -c 'import json,sys; print(json.dumps([{"host":"continuum-ssh-smoke","binary":sys.argv[1],"source_ips":[sys.argv[2]],"procs":1}]))' "$bin/loadgen" "$ip" > "$tmp/inventory.json"
+          CONTINUUM_SHORT_READ=1 CONTINUUM_DYNAMIC_OUT=1 CONTINUUM_MIGRATION_WORKERS=2 CONTINUUM_MIGRATION_BATCH=253 timeout --kill-after=5s 90s "$bin/bench" \
+            -conns 2000 -rate 1 -payload 128 -duration 20s -warmup 3s -upgrades 2 -connect-rate 2000 \
+            -reactors 2 -loadgen-epoll -defer-traffic -remote-loadgens "$tmp/inventory.json" \
+            -listen "$ip:9400" -admin 127.0.0.1:9401 -loadgen-admin 127.0.0.1:9501 \
+            -server-bin "$bin/continuum" -loadgen-bin "$bin/loadgen" -out "$RUNNER_TEMP/results/ssh-smoke" -tag ssh-smoke
       - uses: actions/upload-artifact@v4
         if: always()
         with:

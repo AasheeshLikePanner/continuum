@@ -43,26 +43,27 @@ func (s *Session) clearMigratedNeed() {}
 func (r *Reactor) consume(s *Session, buf []byte) error {
 	for len(buf) > 0 || len(s.State.Partial) > 0 {
 		if len(s.State.Partial) > 0 {
-			need := protocol.HeaderSize
-			if len(s.State.Partial) >= protocol.HeaderSize {
-				h, err := protocol.DecodeHeader(s.State.Partial)
-				if err != nil {
-					return err
+			// Complete and validate the header before copying body bytes.
+			if len(s.State.Partial) < protocol.HeaderSize {
+				want := min(protocol.HeaderSize-len(s.State.Partial), len(buf))
+				s.State.Partial = append(s.State.Partial, buf[:want]...)
+				buf = buf[want:]
+				if len(s.State.Partial) < protocol.HeaderSize {
+					return nil
 				}
-				need = protocol.FrameSize(h)
 			}
-			want := need - len(s.State.Partial)
-			if want <= 0 {
-				// A complete frame should have been parsed below; this is a
-				// defensive bound against a malformed progress state.
+			h, err := protocol.DecodeHeader(s.State.Partial)
+			if err != nil {
+				return err
+			}
+			need := protocol.FrameSize(h) - len(s.State.Partial)
+			if need < 0 {
 				return protocol.ErrShortFrame
 			}
-			if want > len(buf) {
-				want = len(buf)
-			}
+			want := min(need, len(buf))
 			s.State.Partial = append(s.State.Partial, buf[:want]...)
 			buf = buf[want:]
-			if len(s.State.Partial) < need {
+			if want < need {
 				return nil
 			}
 			h, payload, _, err := protocol.ParseFrame(s.State.Partial)
@@ -75,27 +76,19 @@ func (r *Reactor) consume(s *Session, buf []byte) error {
 			s.State.Partial = nil
 			continue
 		}
-		if len(buf) < protocol.HeaderSize {
+		h, payload, rest, err := protocol.ParseFrame(buf)
+		if err == protocol.ErrShortFrame {
+			// ParseFrame already validated any complete header and its size.
 			s.State.Partial = append([]byte(nil), buf...)
 			return nil
 		}
-		h, err := protocol.DecodeHeader(buf)
-		if err != nil {
-			return err
-		}
-		size := protocol.FrameSize(h)
-		if len(buf) < size {
-			s.State.Partial = append([]byte(nil), buf...)
-			return nil
-		}
-		h, payload, _, err := protocol.ParseFrame(buf[:size])
 		if err != nil {
 			return err
 		}
 		if err := r.handleFrame(s, h, payload); err != nil {
 			return err
 		}
-		buf = buf[size:]
+		buf = rest
 	}
 	return nil
 }
@@ -137,10 +130,11 @@ func (r *Reactor) handleFrame(s *Session, h protocol.Header, payload []byte) err
 		if len(payload) != r.cfg.PayloadBytes {
 			return fmt.Errorf("%w: payload length", protocol.ErrBadPayload)
 		}
-		if !protocol.CheckPayload(payload, s.SessionID, protocol.DirClientToServer, h.Sequence) {
+		digest, ok := protocol.CheckPayloadAndDigest(s.State.AckDigest, payload, s.SessionID, protocol.DirClientToServer, h.Sequence)
+		if !ok {
 			return protocolErrDigest
 		}
-		s.State.AckDigest = protocol.DigestStep(s.State.AckDigest, h.Sequence, payload)
+		s.State.AckDigest = digest
 		s.State.ExpectedIn++
 		s.State.SetFlag(session.FlagPendingAck, true)
 		r.stats.Counters.ClientFrames.Add(1)
@@ -207,9 +201,11 @@ func (r *Reactor) generateData(s *Session, now int64) {
 		r.timers.update(s)
 		return
 	}
-	payload := make([]byte, r.cfg.PayloadBytes)
-	protocol.FillPayload(payload, s.SessionID, protocol.DirServerToClient, s.State.NextOut)
-	frame := protocol.AppendFrame(r.frameBuf[:0], protocol.TypeData, 0, s.SessionID, s.State.NextOut, payload)
+	frame, digest, ok := protocol.AppendDataFrame(r.frameBuf[:0], s.SessionID, s.State.NextOut, protocol.DirServerToClient, r.cfg.PayloadBytes, s.State.OutDigest)
+	if !ok {
+		r.closeSession(s, "invalid configured payload size")
+		return
+	}
 	if !r.sendFrame(s, frame) {
 		if s.closed {
 			return
@@ -219,7 +215,7 @@ func (r *Reactor) generateData(s *Session, now int64) {
 		r.timers.update(s)
 		return
 	}
-	s.State.OutDigest = protocol.DigestStep(s.State.OutDigest, s.State.NextOut, payload)
+	s.State.OutDigest = digest
 	s.State.NextOut++
 	r.stats.Counters.ServerFrames.Add(1)
 

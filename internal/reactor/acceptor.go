@@ -104,7 +104,7 @@ func NewAcceptor(listenFD int, reactors []*Reactor, stats *telemetry.Server, bac
 		unix.Close(epfd)
 		return nil, err
 	}
-	ev := unix.EpollEvent{Events: unix.EPOLLIN, Fd: int32(makeToken(tokenKindWake, 0, 99))}
+	ev := tokenEvent(unix.EPOLLIN, makeToken(tokenKindWake, 0, 99))
 	if err := unix.EpollCtl(epfd, unix.EPOLL_CTL_ADD, wakeFD, &ev); err != nil {
 		unix.Close(wakeFD)
 		unix.Close(epfd)
@@ -135,7 +135,7 @@ func NewAcceptor(listenFD int, reactors []*Reactor, stats *telemetry.Server, bac
 }
 
 func (a *Acceptor) arm() error {
-	ev := unix.EpollEvent{Events: unix.EPOLLIN | unix.EPOLLET, Fd: int32(makeToken(tokenKindListen, 0, 1))}
+	ev := tokenEvent(unix.EPOLLIN | unix.EPOLLET, makeToken(tokenKindListen, 0, 1))
 	return unix.EpollCtl(a.epfd, unix.EPOLL_CTL_ADD, a.listenFD, &ev)
 }
 
@@ -143,7 +143,7 @@ func (a *Acceptor) arm() error {
 // queued. Edge-triggered epoll will not report the listener again until it
 // transitions, so EPOLL_CTL_MOD is used to trigger another readable edge.
 func (a *Acceptor) rearm() error {
-	ev := unix.EpollEvent{Events: unix.EPOLLIN | unix.EPOLLET, Fd: int32(makeToken(tokenKindListen, 0, 1))}
+	ev := tokenEvent(unix.EPOLLIN | unix.EPOLLET, makeToken(tokenKindListen, 0, 1))
 	return unix.EpollCtl(a.epfd, unix.EPOLL_CTL_MOD, a.listenFD, &ev)
 }
 
@@ -192,7 +192,7 @@ func (a *Acceptor) loop() {
 			return
 		}
 		for i := 0; i < n; i++ {
-			if tokenKind(uint32(events[i].Fd)) == tokenKindWake {
+			if tokenKind(eventToken(events[i])) == tokenKindWake {
 				var buf [8]byte
 				for {
 					if _, err := unix.Read(a.wakeFD, buf[:]); err != nil {

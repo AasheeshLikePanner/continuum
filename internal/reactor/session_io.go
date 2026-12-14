@@ -19,8 +19,8 @@ type Session struct {
 
 	fd    int
 	slot  uint32
-	gen   uint32
-	token uint32
+	gen   uint64
+	token uint64
 	cookie uint64
 
 	timerIndex int
@@ -398,6 +398,7 @@ func (r *Reactor) quiesce(n, maxBytes int) quiesceResult {
 		_ = unix.EpollCtl(r.epfd, unix.EPOLL_CTL_DEL, s.fd, nil)
 		r.timers.remove(s)
 		delete(r.sessions, slot)
+		r.freeSlot(slot)
 		r.active.Add(-1)
 		r.stats.Counters.Active.Add(-1)
 		s.removed = true
@@ -460,7 +461,8 @@ func (r *Reactor) install(batch []Adopted, bump bool) error {
 				gen = 1
 			}
 		}
-		slot, tgen, tok := r.allocSlot()
+		slot, tgen, tok, err := r.allocSlot()
+		if err != nil { return fail(err) }
 		s := &Session{
 			State:      a.State,
 			fd:         a.FD,
@@ -471,7 +473,6 @@ func (r *Reactor) install(batch []Adopted, bump bool) error {
 		}
 		s.State.Generation = gen
 		if s.State.Out != nil {
-			r.stats.Counters.QueuedBytes.Add(int64(len(s.State.Out)))
 			s.epollOut = true
 		}
 		cookie, err := unix.GetsockoptUint64(a.FD, unix.SOL_SOCKET, soCookie)
@@ -482,7 +483,7 @@ func (r *Reactor) install(batch []Adopted, bump bool) error {
 		if s.epollOut {
 			events |= unix.EPOLLOUT
 		}
-		ev := unix.EpollEvent{Events: uint32(events), Fd: int32(tok)}
+		ev := tokenEvent(uint32(events), tok)
 		if err := unix.EpollCtl(r.epfd, unix.EPOLL_CTL_ADD, a.FD, &ev); err != nil {
 			r.freeSlot(slot)
 			_ = closeFD(a.FD)
@@ -490,6 +491,7 @@ func (r *Reactor) install(batch []Adopted, bump bool) error {
 			return fail(err)
 		}
 		r.sessions[slot] = s
+		if s.State.Out != nil { r.stats.Counters.QueuedBytes.Add(int64(len(s.State.Out))) }
 		r.active.Add(1)
 		r.stats.Counters.AdoptedIn.Add(1)
 		r.stats.Counters.Active.Add(1)

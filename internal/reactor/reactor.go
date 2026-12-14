@@ -93,16 +93,16 @@ type Reactor struct {
 	sessions  map[uint32]*Session
 	freeSlots []uint32
 	nextSlot  uint32
-	nextGen   uint32
+	nextGen   uint64
 
-	ready     []uint32
+	ready     []uint64
 	readyHead int
 	timers    timerHeap
 	// budgetPaused holds sessions whose reads were stopped by the global
 	// queued-bytes budget. Edge-triggered epoll will not report the bytes that
 	// are already buffered again, so these sessions must be re-armed when the
 	// budget recovers or their pending input (and its ACK) waits forever.
-	budgetPaused []uint32
+	budgetPaused []uint64
 
 	scratch  []byte
 	frameBuf []byte
@@ -166,7 +166,7 @@ func New(cfg Config, stats *telemetry.Server) (*Reactor, error) {
 		unix.Close(epfd)
 		return nil, fmt.Errorf("reactor %d: eventfd: %w", cfg.ID, err)
 	}
-	ev := unix.EpollEvent{Events: unix.EPOLLIN, Fd: int32(makeToken(tokenKindWake, uint32(cfg.ID), 1))}
+	ev := tokenEvent(unix.EPOLLIN, makeToken(tokenKindWake, uint32(cfg.ID), 1))
 	if err := unix.EpollCtl(epfd, unix.EPOLL_CTL_ADD, wakeFD, &ev); err != nil {
 		unix.Close(wakeFD)
 		unix.Close(epfd)
@@ -354,7 +354,7 @@ func (r *Reactor) apply(c command) {
 }
 
 func (r *Reactor) dispatch(ev unix.EpollEvent) {
-	switch tokenKind(uint32(ev.Fd)) {
+	switch tokenKind(eventToken(ev)) {
 	case tokenKindWake:
 		var buf [8]byte
 		for {
@@ -364,9 +364,9 @@ func (r *Reactor) dispatch(ev unix.EpollEvent) {
 		}
 		return
 	case tokenKindSession:
-		slot := tokenSlot(uint32(ev.Fd))
+		slot := tokenSlot(eventToken(ev))
 		s, ok := r.sessions[slot]
-		if !ok || s.token != uint32(ev.Fd) {
+		if !ok || s.token != eventToken(ev) {
 			return // stale event from a previous registration
 		}
 		if s.removed || s.closed {
@@ -583,7 +583,8 @@ func (r *Reactor) addSession(nc NewConn) error {
 	if nc.FD < 0 {
 		return errors.New("negative fd")
 	}
-	slot, gen, tok := r.allocSlot()
+	slot, gen, tok, err := r.allocSlot()
+	if err != nil { return err }
 	s := &Session{
 		State:      session.New(nc.SessionID, uint64(r.cfg.IntervalNanos), uint32(r.cfg.PayloadBytes)),
 		fd:         nc.FD,
@@ -598,7 +599,7 @@ func (r *Reactor) addSession(nc NewConn) error {
 		s.cookie = cookie
 	}
 	if err := r.addEpoll(s); err != nil {
-		_ = unix.Close(nc.FD)
+		// cmdAddBatch owns the descriptor until successful installation.
 		r.freeSlot(slot)
 		return err
 	}
@@ -610,35 +611,31 @@ func (r *Reactor) addSession(nc NewConn) error {
 	return nil
 }
 
-func (r *Reactor) allocSlot() (uint32, uint32, uint32) {
-	for {
-		var slot uint32
-		if n := len(r.freeSlots); n > 0 {
-			slot = r.freeSlots[n-1]
-			r.freeSlots = r.freeSlots[:n-1]
-		} else {
-			if r.nextSlot >= maxSlots {
-				panic("continuum: slot space exhausted")
-			}
-			slot = r.nextSlot
-			r.nextSlot++
-		}
-		gen := r.nextGen
-		r.nextGen++
-		if r.nextGen == 0 {
-			r.nextGen = 1
-		}
-		if gen == 0 {
-			continue
-		}
-		return slot, gen, makeToken(tokenKindSession, slot, gen)
+func (r *Reactor) allocSlot() (uint32, uint64, uint64, error) {
+	if r.nextGen == 0 { r.nextGen = 1 }
+	if r.nextGen > genMask {
+		return 0, 0, 0, errors.New("reactor: token generation exhausted")
 	}
+	var slot uint32
+	if n := len(r.freeSlots); n > 0 {
+		slot = r.freeSlots[n-1]
+		r.freeSlots = r.freeSlots[:n-1]
+	} else {
+		if r.nextSlot >= maxSlots {
+			return 0, 0, 0, errors.New("reactor: slot space exhausted")
+		}
+		slot = r.nextSlot
+		r.nextSlot++
+	}
+	gen := r.nextGen
+	r.nextGen++
+	return slot, gen, makeToken(tokenKindSession, slot, gen), nil
 }
 
 func (r *Reactor) freeSlot(slot uint32) { r.freeSlots = append(r.freeSlots, slot) }
 
 func (r *Reactor) addEpoll(s *Session) error {
-	ev := unix.EpollEvent{Events: epollEvents, Fd: int32(s.token)}
+	ev := tokenEvent(epollEvents, s.token)
 	return unix.EpollCtl(r.epfd, unix.EPOLL_CTL_ADD, s.fd, &ev)
 }
 
@@ -659,7 +656,7 @@ func (r *Reactor) disableWrite(s *Session) {
 }
 
 func (r *Reactor) modEpoll(s *Session, events uint32) {
-	ev := unix.EpollEvent{Events: events, Fd: int32(s.token)}
+	ev := tokenEvent(events, s.token)
 	_ = unix.EpollCtl(r.epfd, unix.EPOLL_CTL_MOD, s.fd, &ev)
 }
 

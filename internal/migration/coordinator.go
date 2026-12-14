@@ -30,6 +30,8 @@ type Coordinator struct {
 
 	mu            sync.Mutex
 	pending       []reactor.Prepared
+	pendingWave []waveBatch
+	listenerCommitAttempted bool
 	pendingReactor *reactor.Reactor
 	listenerFD    int
 	committed     int
@@ -43,12 +45,15 @@ type Options struct {
 	Reactors     []*reactor.Reactor
 	Stats        *telemetry.Server
 	BatchConns   int
+	Workers int
 	BatchBytes   int
 	MaxOut       int
 	SnapshotVersion uint16
 }
 
 func NewCoordinator(opts Options) *Coordinator {
+	if opts.Workers<1 {opts.Workers=1}
+	if opts.Workers>8 {opts.Workers=8}
 	if opts.BatchConns <= 0 || opts.BatchConns > MaxFDsPerMsg {
 		opts.BatchConns = 32
 	}
@@ -98,13 +103,17 @@ func (c *Coordinator) RestorePending() error {
 	c.mu.Lock()
 	pending := c.pending
 	r := c.pendingReactor
+	wave := c.pendingWave
 	c.pending = nil
+	c.pendingWave = nil
 	c.pendingReactor = nil
 	c.mu.Unlock()
-	if len(pending) == 0 {
-		return nil
+	var first error
+	if len(pending)>0 {first=c.restoreOn(r,pending)}
+	for _,g:=range wave {
+		if err:=c.restoreOn(g.owner,g.prep);err!=nil && first==nil {first=err}
 	}
-	return c.restoreOn(r, pending)
+	return first
 }
 
 // ClosePending fails closed: it closes local descriptors without restoring
@@ -112,17 +121,20 @@ func (c *Coordinator) RestorePending() error {
 func (c *Coordinator) ClosePending() {
 	c.mu.Lock()
 	pending := c.pending
-	c.pending = nil
-	c.pendingReactor = nil
+	wave:=c.pendingWave
+	c.pending=nil
+	c.pendingWave=nil
+	c.pendingReactor=nil
 	c.mu.Unlock()
-	for i := range pending {
-		pending[i].Close()
+	for _,g:=range wave {pending=append(pending,g.prep...)}
+	for i:=range pending {pending[i].Close()}
+	if len(pending)>0 {
+		c.mu.Lock()
+		c.ambiguous=true
+		c.mu.Unlock()
+		c.stats.Counters.MigrationAmbiguous.Add(int64(len(pending)))
+		c.stats.Counters.Quiescing.Add(-int64(len(pending)))
 	}
-	c.mu.Lock()
-	c.ambiguous = true
-	c.mu.Unlock()
-	c.stats.Counters.MigrationAmbiguous.Add(int64(len(pending)))
-	c.stats.Counters.Quiescing.Add(-int64(len(pending)))
 }
 
 func (c *Coordinator) setPhase(phase string, tid uint64, peerPID int, peerBuild string) {
@@ -149,6 +161,17 @@ func (c *Coordinator) Run(ctrl *Control, peerPID int, peerBuild string, detach f
 	start := time.Now()
 	tid := c.transferSeq.Add(1) << 8
 	c.setPhase("migrating-sessions", tid, peerPID, peerBuild)
+	if c.opts.Workers>1 {
+		// Old peers reply with the legacy status payload. Only use the
+		// extended protocol after explicit capability confirmation.
+		if err:=ctrl.Send(MsgStatus,tid,[]byte("wave1"),nil);err!=nil{return err}
+		typ,got,payload,fds,err:=ctrl.Recv()
+		CloseFDs(fds)
+		if err!=nil{return err}
+		if typ!=MsgStatusReply || got!=tid || len(payload)<9 {return errors.New("invalid migration capability reply")}
+		if len(payload)!=10 || payload[9]!=1 {c.opts.Workers=1}
+		tid+=2
+	}
 
 	// Phase 1: migrate until no active sessions remain. New clients may still
 	// arrive on the V1 listener during this loop and are picked up naturally.
@@ -198,7 +221,11 @@ func (c *Coordinator) Run(ctrl *Control, peerPID int, peerBuild string, detach f
 	if err := c.transferListener(ctrl, ltid, listenFD); err != nil {
 		// If COMMIT_LISTENER was sent, the listener may already belong to V2.
 		// Never reuse a listener whose commit is ambiguous.
-		closeFD(listenFD)
+		if c.ListenerCommitAttempted(){closeFD(listenFD)}else{
+			c.mu.Lock()
+			c.listenerFD=listenFD
+			c.mu.Unlock()
+		}
 		return err
 	}
 	closeFD(listenFD)
@@ -257,6 +284,7 @@ func (c *Coordinator) barrier() {
 }
 
 func (c *Coordinator) migrateOneBatch(ctrl *Control, tid *uint64, peerPID int, peerBuild string) error {
+	if c.opts.Workers>1 {return c.migrateWave(ctrl,tid,peerPID,peerBuild)}
 	// Choose a reactor with active sessions and quiesce a bounded batch.
 	var prep []reactor.Prepared
 	var owner *reactor.Reactor
@@ -313,6 +341,9 @@ func (c *Coordinator) migrateOneBatch(ctrl *Control, tid *uint64, peerPID int, p
 		return err
 	}
 	c.setPhase("committing", batchID, peerPID, peerBuild)
+	c.mu.Lock()
+	c.sentCommit=true
+	c.mu.Unlock()
 	if err := ctrl.Send(MsgCommit, batchID, nil, nil); err != nil {
 		// COMMIT may or may not have reached the peer. Once this send is
 		// attempted, the old snapshot must never be restored.
@@ -475,6 +506,9 @@ func (c *Coordinator) transferListener(ctrl *Control, tid uint64, fd int) error 
 	if typ != MsgListenerPrepared || rtid != tid {
 		return fmt.Errorf("migration: unexpected listener prepared reply type=%d tid=%d", typ, rtid)
 	}
+	c.mu.Lock()
+	c.listenerCommitAttempted=true
+	c.mu.Unlock()
 	if err := ctrl.Send(MsgCommitListener, tid, nil, nil); err != nil {
 		return fmt.Errorf("migration: commit listener: %w", err)
 	}
@@ -504,4 +538,10 @@ func monoNow() int64 {
 		return time.Now().UnixNano()
 	}
 	return ts.Nano()
+}
+
+func (c *Coordinator) ListenerCommitAttempted() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.listenerCommitAttempted
 }

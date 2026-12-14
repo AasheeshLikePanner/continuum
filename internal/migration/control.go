@@ -50,6 +50,8 @@ const (
 	MsgStatusReply
 	MsgError
 	MsgMetrics
+	MsgCommitWave
+	MsgActiveWave
 )
 
 const (
@@ -105,7 +107,7 @@ func decodeRecord(b []byte) (record, error) {
 		return r, fmt.Errorf("%w: %d", ErrRecordVersion, b[4])
 	}
 	r.Type = b[5]
-	if r.Type < MsgJoin || r.Type > MsgMetrics {
+	if r.Type < MsgJoin || r.Type > MsgActiveWave {
 		return r, fmt.Errorf("%w: %d", ErrRecordType, r.Type)
 	}
 	r.TransferID = binary.LittleEndian.Uint64(b[8:16])

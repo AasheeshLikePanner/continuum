@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"os"
+	"sync"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -49,6 +50,7 @@ type Agent struct {
 	nextReactor  int
 
 	promoted bool
+	hasCommit bool
 }
 
 func NewAgent(opts AgentOptions) *Agent {
@@ -122,6 +124,9 @@ func (a *Agent) Serve(ctrl *Control) error {
 			if a.opts.FaultDieAt == "active" {
 				os.Exit(72)
 			}
+		case MsgCommitWave:
+			CloseFDs(fds)
+			if err:=a.handleCommitWave(ctrl,tid,payload);err!=nil{return err}
 		case MsgAbort:
 			CloseFDs(fds)
 			a.handleAbort(ctrl, tid)
@@ -149,7 +154,7 @@ func (a *Agent) Serve(ctrl *Control) error {
 			}
 		case MsgStatus:
 			CloseFDs(fds)
-			_ = a.sendStatus(ctrl, tid)
+			_ = a.sendStatus(ctrl, tid, string(payload)=="wave1")
 		case MsgError:
 			CloseFDs(fds)
 			return fmt.Errorf("agent: peer error: %s", string(payload))
@@ -178,7 +183,7 @@ func (a *Agent) handlePrepare(ctrl *Control, tid uint64, payload []byte, fds []i
 			return a.sendPrepared(ctrl, tid, ResultOK, "")
 		}
 	}
-	if len(a.prepared) >= 1 {
+	if len(a.prepared) >= 8 {
 		CloseFDs(fds)
 		return a.sendPrepared(ctrl, tid, ResultBusy, "another transfer is prepared")
 	}
@@ -243,6 +248,7 @@ func (a *Agent) handleCommit(ctrl *Control, tid uint64) error {
 		return ctrl.Send(MsgError, tid, []byte("commit for unknown transfer"), nil)
 	}
 	a.setView("activating", tid)
+	a.hasCommit=true
 	// Commit is irrevocable from here. Activation failures are fail-closed:
 	// the process exits and the kernel closes every descriptor.
 	err := a.activate(b)
@@ -275,11 +281,16 @@ func (a *Agent) activate(b *preparedBatch) error {
 	// instead of one per reactor, while batches still spread evenly.
 	r := a.nextReactor % n
 	a.nextReactor = (a.nextReactor + 1) % n
+	return a.activateOn(b,a.opts.Reactors[r])
+}
+
+func (a *Agent) activateOn(b *preparedBatch,r *reactor.Reactor) error {
 	batch := make([]reactor.Adopted, len(b.states))
 	for i := range b.states {
 		batch[i] = reactor.Adopted{FD: b.fds[i], State: b.states[i]}
 	}
-	if err := a.opts.Reactors[r].Adopt(batch); err != nil {
+	b.fds=nil // batch owns the descriptors, including on failure.
+	if err := r.Adopt(batch); err != nil {
 		// The reactor closed what it had adopted; close anything it did not.
 		for i := range batch {
 			if batch[i].FD >= 0 {
@@ -293,12 +304,15 @@ func (a *Agent) activate(b *preparedBatch) error {
 }
 
 func (a *Agent) handleAbort(ctrl *Control, tid uint64) {
+	if _,ok:=a.committed[tid];ok {
+		_ = ctrl.Send(MsgError,tid,[]byte("cannot abort committed batch"),nil)
+		return
+	}
 	if b, ok := a.prepared[tid]; ok {
 		CloseFDs(b.fds)
 		delete(a.prepared, tid)
 		a.preparedBytes -= int64(b.bytes)
 	}
-	// After commit, ABORT is rejected but does not change ownership.
 	_ = ctrl.Send(MsgAborted, tid, nil, nil)
 }
 
@@ -335,6 +349,7 @@ func (a *Agent) handleCommitListener(ctrl *Control, tid uint64) error {
 	a.acceptor = acc
 	acc.Start()
 	a.listenerActive = true
+	a.hasCommit=true
 	if a.opts.OnListener != nil {
 		a.opts.OnListener(acc)
 	}
@@ -344,7 +359,7 @@ func (a *Agent) handleCommitListener(ctrl *Control, tid uint64) error {
 	return ctrl.Send(MsgListenerActive, tid, nil, nil)
 }
 
-func (a *Agent) sendStatus(ctrl *Control, tid uint64) error {
+func (a *Agent) sendStatus(ctrl *Control, tid uint64, capability bool) error {
 	var phase uint8
 	if _, ok := a.prepared[tid]; ok {
 		phase = 1
@@ -353,6 +368,7 @@ func (a *Agent) sendStatus(ctrl *Control, tid uint64) error {
 	}
 	b := []byte{phase}
 	b = binary.LittleEndian.AppendUint64(b, uint64(a.activeCount()))
+	if capability && a.opts.FaultDieAt=="" {b=append(b,1)}
 	return ctrl.Send(MsgStatusReply, tid, b, nil)
 }
 
@@ -369,3 +385,48 @@ func (a *Agent) closePrepared() {
 
 // Acceptor exposes the active listener for server wiring.
 func (a *Agent) Acceptor() *reactor.Acceptor { return a.acceptor }
+
+func (a *Agent) HasCommit() bool {return a.hasCommit}
+
+func (a *Agent) handleCommitWave(ctrl *Control,tid uint64,payload []byte) error {
+	ids,err:=decodeWave(payload)
+	if err!=nil{return err}
+	if len(a.opts.Reactors)==0{return fmt.Errorf("agent: no reactors")}
+	groups:=make([]*preparedBatch,len(ids))
+	targets:=make([]*reactor.Reactor,len(ids))
+	// Validate the entire commit record before activating any group.
+	for i,id:=range ids{
+		g,ok:=a.prepared[id]
+		if !ok{return fmt.Errorf("agent: unknown wave batch %d",id)}
+		groups[i]=g
+		targets[i]=a.opts.Reactors[(a.nextReactor+i)%len(a.opts.Reactors)]
+	}
+	a.nextReactor=(a.nextReactor+len(ids))%len(a.opts.Reactors)
+	a.hasCommit=true
+	a.setView("activating-wave",tid)
+	var wg sync.WaitGroup
+	errs:=make([]error,len(ids))
+	for i:=range ids{
+		wg.Add(1)
+		go func(i int){defer wg.Done();errs[i]=a.activateOn(groups[i],targets[i])}(i)
+	}
+	wg.Wait()
+	var first error
+	for i,id:=range ids{
+		delete(a.prepared,id)
+		a.preparedBytes-=int64(groups[i].bytes)
+		if errs[i]!=nil{
+			if first==nil{first=errs[i]}
+		}else{
+			a.committed[id]=a.activeCount()
+			a.committedOrder=append(a.committedOrder,id)
+		}
+	}
+	for len(a.committedOrder)>64{
+		delete(a.committed,a.committedOrder[0])
+		a.committedOrder=a.committedOrder[1:]
+	}
+	if first!=nil{return first}
+	a.setView("active-wave",tid)
+	return ctrl.Send(MsgActiveWave,tid,payload,nil)
+}

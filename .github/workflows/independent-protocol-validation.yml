@@ -50,7 +50,7 @@ jobs:
           go build -o "$bin/continuum" ./cmd/continuum
           go build -o "$bin/loadgen" ./cmd/loadgen
           go build -o "$bin/bench" ./cmd/bench
-          CONTINUUM_MIGRATION_BATCH=253 timeout --kill-after=5s 60s "$bin/bench" \
+          CONTINUUM_MIGRATION_WORKERS=4 CONTINUUM_MIGRATION_BATCH=253 timeout --kill-after=5s 60s "$bin/bench" \
             -conns 2000 -rate 1 -payload 128 -duration 20s -warmup 3s -defer-traffic \
             -upgrades 2 -connect-rate 2000 -reactors 2 -loadgen-shards 2 \
             -listen 127.0.0.1:9200 -admin 127.0.0.1:9201 -loadgen-admin 127.0.0.1:9301 \
@@ -72,6 +72,7 @@ jobs:
           fi
           echo "effective fd limits: $(ulimit -Sn)/$(ulimit -Hn)"
           export CONTINUUM_MIGRATION_BATCH=253
+          export CONTINUUM_MIGRATION_WORKERS=4
           (
             for ((i=0;i<90;i++)); do
               date -u

@@ -308,8 +308,25 @@ func (s *Server) runJoin(ctx context.Context) error {
 		OnListener: func(acc *reactor.Acceptor) { s.acceptor = acc },
 	})
 	if err := agent.Serve(ctrl); err != nil {
-		s.stopReactors()
-		return fmt.Errorf("successor: %w", err)
+		ctrl.Close()
+		if !agent.HasCommit() {
+			s.stopReactors()
+			return fmt.Errorf("successor: %w",err)
+		}
+		// A failed control exchange is not authorization to destroy sockets
+		// already committed to this process. Keep serving them, but never
+		// initiate a new upgrade from this degraded owner.
+		s.degraded.Store(true)
+		fmt.Fprintf(os.Stderr,"continuum: preserving committed sessions after control failure: %v\n",err)
+		ticker:=time.NewTicker(time.Second)
+		defer ticker.Stop()
+		for {
+			select{
+			case <-ctx.Done():s.shutdown();return nil
+			case <-ticker.C:
+				if s.acceptor==nil && s.totalActive()==0{s.shutdown();return nil}
+			}
+		}
 	}
 	ctrl.Close()
 	s.stats.Owner.Role = "owner"
@@ -377,6 +394,12 @@ func (s *Server) upgrade() error {
 	}
 	// Retain the legacy 64-FD default for mixed-version upgrades.
 	// Larger batches are explicitly opt-in for compatible successor binaries.
+	workers:=1
+	if value:=os.Getenv("CONTINUUM_MIGRATION_WORKERS");value!=""{
+		n,err:=strconv.Atoi(value)
+		if err!=nil || n<1 || n>8{return fmt.Errorf("invalid CONTINUUM_MIGRATION_WORKERS %q",value)}
+		workers=n
+	}
 	batch := 64
 	if value := os.Getenv("CONTINUUM_MIGRATION_BATCH"); value != "" {
 		n, err := strconv.Atoi(value)
@@ -439,6 +462,7 @@ func (s *Server) upgrade() error {
 		Reactors:        s.reactors,
 		Stats:           s.stats,
 		BatchConns:      batch,
+		Workers: workers,
 		BatchBytes:      256 << 10,
 		MaxOut:          s.cfg.MaxOut,
 		SnapshotVersion: session.SnapshotVersion,
@@ -454,6 +478,7 @@ func (s *Server) upgrade() error {
 	}
 	err = co.Run(ctrl, cmd.Process.Pid, ji.Build, detach)
 	if err != nil {
+		ctrl.Close()
 		s.handleUpgradeFailure(cmd, co)
 		return err
 	}
@@ -470,6 +495,17 @@ func (s *Server) upgrade() error {
 }
 
 func (s *Server) handleUpgradeFailure(cmd *exec.Cmd, co *migration.Coordinator) {
+	if co.CommittedBatches()>0 || co.SentCommit() || co.Ambiguous() || co.ListenerCommitAttempted(){
+		// Never kill a successor that might own live sockets.
+		co.ClosePending()
+		if fd:=co.TakeListener();fd>=0{
+			acc,err:=reactor.NewAcceptor(fd,s.reactors,s.stats,s.cfg.Backlog,s.cfg.RCVBuf,s.cfg.SNDBuf)
+			if err!=nil{_ = closeFD(fd)}else{s.acceptor=acc;acc.Start()}
+		}
+		s.degraded.Store(true)
+		if cmd!=nil && cmd.Process!=nil{go func(){_ = cmd.Wait()}()}
+		return
+	}
 	// Kill and reap the successor so the kernel releases every prepared fd.
 	// Only after an observed process exit can a pre-commit snapshot be safely
 	// restored. A commit that may have been received is never rolled back.

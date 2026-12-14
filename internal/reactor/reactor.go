@@ -753,35 +753,42 @@ func (r *Reactor) AddBatch(conns []NewConn) {
 	r.wake()
 }
 
-func (r *Reactor) Quiesce(n, maxBytes int) ([]Prepared, int, error) {
-	reply := make(chan any, 1)
-	r.cmds <- command{kind: cmdQuiesce, n: n, maxSize: maxBytes, reply: reply}
+// A stopped reactor must not strand a migration worker. If it completed
+// the command immediately before shutdown, prefer the ownership reply.
+func (r *Reactor) ownershipCommand(c command)(any,error){
+	c.reply=make(chan any,1)
+	select{
+	case <-r.done:return nil,errors.New("reactor stopped")
+	default:
+	}
+	select{
+	case r.cmds<-c:
+	case <-r.done:return nil,errors.New("reactor stopped")
+	}
 	r.wake()
-	res := (<-reply).(quiesceResult)
-	return res.prepared, res.active, res.err
+	select{
+	case v:=<-c.reply:return v,nil
+	case <-r.done:
+		select{case v:=<-c.reply:return v,nil;default:return nil,errors.New("reactor stopped before ownership command")}
+	}
 }
 
-func (r *Reactor) Adopt(batch []Adopted) error {
-	reply := make(chan any, 1)
-	r.cmds <- command{kind: cmdAdopt, adopt: batch, reply: reply}
-	r.wake()
-	v := <-reply
-	if v == nil {
-		return nil
-	}
+func (r *Reactor) Quiesce(n,maxBytes int)([]Prepared,int,error){
+	v,err:=r.ownershipCommand(command{kind:cmdQuiesce,n:n,maxSize:maxBytes})
+	if err!=nil{return nil,0,err}
+	res:=v.(quiesceResult)
+	return res.prepared,res.active,res.err
+}
+func (r *Reactor) Adopt(batch []Adopted)error{
+	v,err:=r.ownershipCommand(command{kind:cmdAdopt,adopt:batch})
+	if err!=nil{return err}
+	if v==nil{return nil}
 	return v.(error)
 }
-
-// Restore reinstates snapshots after a pre-commit abort. Only valid before the
-// coordinator has sent COMMIT; the generation is unchanged.
-func (r *Reactor) Restore(batch []Adopted) error {
-	reply := make(chan any, 1)
-	r.cmds <- command{kind: cmdRestore, adopt: batch, reply: reply}
-	r.wake()
-	v := <-reply
-	if v == nil {
-		return nil
-	}
+func (r *Reactor) Restore(batch []Adopted)error{
+	v,err:=r.ownershipCommand(command{kind:cmdRestore,adopt:batch})
+	if err!=nil{return err}
+	if v==nil{return nil}
 	return v.(error)
 }
 

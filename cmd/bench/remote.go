@@ -24,6 +24,7 @@ type remoteShard struct {
  SourceIPs []string `json:"source_ips"`
  CPUs string `json:"cpus,omitempty"`
  Procs int `json:"procs,omitempty"`
+ AdminPort int `json:"admin_port,omitempty"`
 }
 
 var sshHostPattern=regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_.@-]*$`)
@@ -46,7 +47,13 @@ func (b *bench) configureRemote() error {
   if e!=nil || h!="127.0.0.1"{return fmt.Errorf("admin addresses must bind 127.0.0.1")}
  }
  seen:=map[string]bool{}
+ endpoints:=map[string]bool{}
  for i,r:=range b.remote {
+  if r.AdminPort==0 {r.AdminPort=19001+i;b.remote[i].AdminPort=r.AdminPort}
+  if r.AdminPort<1024 || r.AdminPort>65535{return fmt.Errorf("invalid remote admin port for shard %d",i)}
+  key:=r.Host+":"+strconv.Itoa(r.AdminPort)
+  if endpoints[key]{return fmt.Errorf("duplicate remote admin endpoint %s",key)}
+  endpoints[key]=true
   if !sshHostPattern.MatchString(r.Host)|| !strings.HasPrefix(r.Binary,"/") || len(r.SourceIPs)==0 || r.Procs<0{return fmt.Errorf("invalid shard %d",i)}
   for _,s:=range r.SourceIPs {
    ip:=net.ParseIP(s)
@@ -73,7 +80,7 @@ func fileSHA(path string)(string,error){
 
 func (b *bench) startRemote(i int, localAdmin string, conns int) error {
  r:=b.remote[i]
- _,port,err:=net.SplitHostPort(localAdmin);if err!=nil{return err}
+ port:=strconv.Itoa(r.AdminPort)
  hash,err:=fileSHA(b.cfg.loadgenBin);if err!=nil{return err}
  token:=make([]byte,16);if _,err=rand.Read(token);err!=nil{return err}
  label:="remote-"+hex.EncodeToString(token)
@@ -92,7 +99,7 @@ func (b *bench) startRemote(i int, localAdmin string, conns int) error {
  // Binary integrity and descriptor headroom are checked remotely before
  // any data socket opens. JSON is the verifier's sole stdout output.
  script:="set -eu; test \"$(sha256sum "+shellQuote(r.Binary)+" | cut -d ' ' -f 1)\" = "+shellQuote(hash)+"; "+
-  "limit=$(ulimit -n); test \"$limit\" = unlimited || test \"$limit\" -ge "+strconv.Itoa(conns+1024)+"; exec "+shellCommand(args)
+  "limit=$(ulimit -n); test \"$limit\" = unlimited || test \"$limit\" -ge "+strconv.Itoa(conns+1024)+" || { echo insufficient-remote-descriptors >&2; exit 1; }; exec "+shellCommand(args)
  cmd:=exec.Command("ssh","-T","-o","BatchMode=yes","-o","StrictHostKeyChecking=yes","-o","ExitOnForwardFailure=yes","-o","ConnectTimeout=10","-o","ServerAliveInterval=5","-o","ServerAliveCountMax=3","-L",localAdmin+":127.0.0.1:"+port,"--",r.Host,script)
  out,err:=os.Create(b.loadgenJSONPath(i));if err!=nil{return err}
  cmd.Stdout=out;cmd.Stderr=b.loadgenLogs[i]

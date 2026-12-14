@@ -73,7 +73,7 @@ jobs:
           sudo mkdir -p /run/sshd
           sudo /usr/sbin/sshd -f /dev/null -o "HostKey=$tmp/host" -o "PidFile=$tmp/sshd.pid" -o "Port=22222" -o "ListenAddress=127.0.0.1" -o "AuthorizedKeysFile=$tmp/authorized_keys" -o StrictModes=no -o PasswordAuthentication=no -o AllowTcpForwarding=yes -o UsePAM=yes
           printf 'Host continuum-ssh-smoke\n  HostName 127.0.0.1\n  Port 22222\n  User %s\n  IdentityFile %s/client\n  UserKnownHostsFile %s/known_hosts\n  IdentitiesOnly yes\n' "$USER" "$tmp" "$tmp" >> "$HOME/.ssh/config"
-          ssh-keyscan -p 22222 127.0.0.1 > "$tmp/known_hosts" 2>/dev/null
+          printf "[127.0.0.1]:22222 %s\n" "$(cat "$tmp/host.pub")" > "$tmp/known_hosts"
           ip="$(hostname -I | awk '{print $1}')"
           test -n "$ip"
           python3 -c 'import json,sys; print(json.dumps([{"host":"continuum-ssh-smoke","binary":sys.argv[1],"source_ips":[sys.argv[2]],"procs":1}]))' "$bin/loadgen" "$ip" > "$tmp/inventory.json"
@@ -81,7 +81,7 @@ jobs:
             -conns 2000 -rate 1 -payload 128 -duration 20s -warmup 3s -upgrades 2 -connect-rate 2000 \
             -reactors 2 -loadgen-epoll -defer-traffic -remote-loadgens "$tmp/inventory.json" \
             -listen "$ip:9400" -admin 127.0.0.1:9401 -loadgen-admin 127.0.0.1:9501 \
-            -server-bin "$bin/continuum" -loadgen-bin "$bin/loadgen" -out "$RUNNER_TEMP/results/ssh-smoke" -tag ssh-smoke
+            -server-bin "$bin/continuum" -loadgen-bin "$bin/loadgen" -out "$RUNNER_TEMP/results/ssh-smoke" -tag ssh-smoke || { cat "$RUNNER_TEMP/results/ssh-smoke/"*.log; exit 1; }
       - uses: actions/upload-artifact@v4
         if: always()
         with:

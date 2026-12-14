@@ -598,14 +598,21 @@ func (b *bench) startLoadgen() error {
 		b.loadgenCmds = append(b.loadgenCmds, cmd)
 		go func(c *exec.Cmd, done chan error) { done <- c.Wait() }(cmd, b.loadgenDone[i])
 	}
-	deadline := time.Now().Add(15 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
+	var lastErr error
 	for time.Now().Before(deadline) {
+		for i,ch:=range b.loadgenDone {
+			select {
+			case err:=<-ch: return fmt.Errorf("loadgen shard %d exited before readiness: %v; inspect shard log",i,err)
+			default:
+			}
+		}
 		if _, err := b.ping(); err == nil {
 			return nil
-		}
+		} else {lastErr=err}
 		time.Sleep(200 * time.Millisecond)
 	}
-	return errors.New("loadgen admin did not become healthy")
+	return fmt.Errorf("loadgen admin did not become healthy: %w",lastErr)
 }
 
 // shardAddr offsets the loadgen admin port so every shard has its own
@@ -616,8 +623,8 @@ func shardAddr(base string, i int) (string, error) {
 		return "", err
 	}
 	port, err := strconv.Atoi(portStr)
-	if err != nil {
-		return "", fmt.Errorf("bad port %q: %w", portStr, err)
+	if err != nil || port<1 || i<0 || i>65535-port {
+		return "", fmt.Errorf("bad shard port %q offset %d", portStr, i)
 	}
 	return net.JoinHostPort(host, strconv.Itoa(port+i)), nil
 }

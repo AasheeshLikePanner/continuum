@@ -41,10 +41,22 @@ func TestQueuedWriteAfterInitialWritableEdge(t *testing.T) {
 		if n==0 {break}
 		for _,ev:=range events[:n] {r.dispatch(ev)}
 	}
+	// Deliberately make peer bytes available without dispatching EPOLLIN.
+	// A write-only queue must not issue a speculative read.
+	if _,err:=peer.Write([]byte("partial"));err!=nil{t.Fatal(err)}
 	want:=[]byte("queued-after-writable-edge")
-	if !r.appendOut(s,want) || !s.queued {t.Fatal("new bytes not scheduled")}
+	if !r.appendOut(s,want) || !s.queued || s.readyRead {t.Fatal("new bytes not scheduled as write-only")}
 	r.processReady(16)
 	if len(s.State.Out)!=0 {t.Fatal("queued bytes not flushed")}
+	if len(s.State.Partial)!=0{t.Fatal("write-only queue consumed inbound bytes")}
+	deadline:=time.Now().Add(time.Second)
+	for len(s.State.Partial)<7&&time.Now().Before(deadline){
+		n,err:=unix.EpollWait(r.epfd,events[:],50)
+		if err!=nil{t.Fatal(err)}
+		for _,ev:=range events[:n]{r.dispatch(ev)}
+		r.processReady(16)
+	}
+	if string(s.State.Partial)!="partial"{t.Fatal("read edge lost",s.State.Partial)}
 	peer.SetReadDeadline(time.Now().Add(time.Second))
 	got:=make([]byte,len(want))
 	n,err:=io.ReadFull(peer,got)

@@ -479,8 +479,10 @@ func (r *Reactor) processReadyUntil(budget int,deadline time.Time) {
 		if !ok || s.token != tok || s.closed || s.removed {
 			continue
 		}
-		s.queued = false
-		r.service(s)
+		if !s.queued {continue}
+		read:=s.readyRead
+		s.clearReady()
+		r.serviceReady(s,read)
 	}
 	if r.readyHead == len(r.ready) {
 		r.ready = r.ready[:0]
@@ -492,26 +494,33 @@ func (r *Reactor) processReadyUntil(budget int,deadline time.Time) {
 	}
 }
 
+// Read work is explicit: a write-only requeue does not require a speculative
+// read syscall. Initial adoption and read-budget recovery still request a
+// conservative drain, regardless of kernel readiness.
 func (r *Reactor) enqueueReady(s *Session) {
-	if s.queued || s.closed || s.removed {
-		return
-	}
-	s.queued = true
-	r.ready = append(r.ready, s.token)
+	if s.closed||s.removed{return}
+	s.readyRead=true
+	r.enqueueWrite(s)
+}
+func (r *Reactor) enqueueWrite(s *Session){
+	if s.queued||s.closed||s.removed{return}
+	s.queued=true
+	r.ready=append(r.ready,s.token)
 }
 
 // service performs one bounded unit of read and write work. The caller owns
 // dispatch; this method never blocks on IPC.
-func (r *Reactor) service(s *Session) {
+func (r *Reactor) service(s *Session) { r.serviceReady(s,true) }
+func (r *Reactor) serviceReady(s *Session, read bool) {
 	if s.State.Out != nil {
 		r.writeSession(s)
 		if s.closed {
 			return
 		}
 	}
-	r.readSession(s)
-	if s.closed {
-		return
+	if read {
+		r.readSession(s)
+		if s.closed{return}
 	}
 	if s.State.PendingAck() {
 		r.flushAck(s)
@@ -632,7 +641,7 @@ func (r *Reactor) writeSession(s *Session) {
 	}
 	if budget <= 0 {
 		r.stats.Counters.Requeues.Add(1)
-		r.enqueueReady(s)
+		r.enqueueWrite(s)
 	}
 }
 

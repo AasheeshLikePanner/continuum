@@ -25,6 +25,7 @@ type Session struct {
 
 	timerIndex int
 	queued     bool
+	readyRead bool // pending explicit read work on the local ready queue
 	readPaused bool
 	budgetPaused bool // stopped by the global queued-bytes budget
 	writeBlocked bool // only set after EAGAIN; cleared on EPOLLOUT
@@ -39,7 +40,7 @@ type Session struct {
 	lastRecvAt      int64 // CLOCK_MONOTONIC ns when the last read returned
 }
 
-func (s *Session) clearReady()   { s.queued = false }
+func (s *Session) clearReady()   { s.queued = false; s.readyRead=false }
 func (s *Session) clearMigratedNeed() {}
 
 func (r *Reactor) consume(s *Session, buf []byte) error {
@@ -280,7 +281,7 @@ func (r *Reactor) appendOut(s *Session, b []byte) bool {
 	r.stats.Counters.QueuedBytes.Add(int64(len(b)))
 	// New userspace bytes do not create a kernel readiness edge.
 	// Schedule explicitly unless an actual EAGAIN requires waiting.
-	if wasEmpty && !s.writeBlocked { r.enqueueReady(s) }
+	if wasEmpty && !s.writeBlocked { r.enqueueWrite(s) }
 	return true
 }
 

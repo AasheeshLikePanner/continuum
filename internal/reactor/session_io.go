@@ -316,6 +316,15 @@ func (r *Reactor) flushAck(s *Session) {
 		AckMonoNs:  now,
 	}.Encode()
 	frame := protocol.AppendFrame(r.frameBuf[:0], protocol.TypeAck, 0, s.SessionID, acked, payload)
+	// Never wait for a future slot. The DATA frame may accompany this
+	// immediate cumulative ACK only if its own unchanged slot is due.
+	combined:=false
+	var dataDigest uint64
+	if r.canCombineDue(s,now,len(frame)){
+		var ok bool
+		frame,dataDigest,ok=protocol.AppendDataFrame(frame,s.SessionID,s.State.NextOut,protocol.DirServerToClient,r.cfg.PayloadBytes,s.State.OutDigest)
+		combined=ok
+	}
 	if !r.sendFrame(s, frame) {
 		// The out buffer is full. Stop reading more client frames until the
 		// acknowledgement can be queued; the unacknowledged sequence state is
@@ -326,6 +335,22 @@ func (r *Reactor) flushAck(s *Session) {
 	s.State.LastAckSent = acked
 	s.State.SetFlag(session.FlagPendingAck, false)
 	r.addAcksSent(1)
+	if combined {
+		s.State.OutDigest=dataDigest
+		s.State.NextOut++
+		s.State.SetFlag(session.FlagFinalAckVerified,false)
+		r.addServerFrames(1)
+		r.advanceDataSlot(s,now,true)
+		r.stats.Counters.CombinedWrites.Add(1)
+	}
+}
+
+func(r *Reactor)canCombineDue(s *Session,now int64,ackSize int)bool{
+	if !r.cfg.CombineDueData||s.closed||s.removed||s.draining||s.State.Drain()||s.State.PeerClosed()||!s.State.Welcomed()||s.migratedPending||s.readPaused||s.writeBlocked||len(s.State.Out)!=0{return false}
+	if s.State.NextSendAt<=0||s.State.NextSendAt>now{return false}
+	if r.cfg.BucketTimers {if s.timerBucket==nil{return false}}else if s.timerIndex<0{return false}
+	if ackSize+protocol.HeaderSize+r.cfg.PayloadBytes>r.cfg.MaxOut{return false}
+	return r.stats.Counters.QueuedBytes.Load()<=r.cfg.GlobalQueuedMax
 }
 
 func (r *Reactor) maybeSendMigrated(s *Session) {
@@ -427,6 +452,9 @@ func (r *Reactor) quiesce(n, maxBytes int) quiesceResult {
 		if s.closed || s.removed {
 			continue
 		}
+		// No application I/O can execute on this session while the
+		// owning reactor snapshots it. Include that time in handoff.
+		quiesceStart:=monoNow()
 		snap, err := s.State.Encode(protocol.MaxFrame, r.cfg.MaxOut)
 		if err != nil {
 			r.stats.Counters.ProtocolErrors.Add(1)
@@ -454,7 +482,7 @@ func (r *Reactor) quiesce(n, maxBytes int) quiesceResult {
 			SessionID:    s.SessionID,
 			Generation:   s.State.Generation,
 			Snapshot:     snap,
-			QuiesceStart: monoNow(),
+			QuiesceStart: quiesceStart,
 		})
 		s.State.Out = nil
 		s.State.Partial = nil

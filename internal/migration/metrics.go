@@ -28,6 +28,7 @@ type CounterState struct {
 	MetricsTransfers int64 `json:"metrics_transfers"`
 	ClientFrames int64 `json:"client_frames"`
 	ServerFrames int64 `json:"server_frames"`
+	CombinedWrites int64 `json:"combined_writes"`
 }
 
 func (c *Coordinator) metricsPayload() MetricsPayload {
@@ -45,6 +46,7 @@ func (c *Coordinator) metricsPayload() MetricsPayload {
 			MetricsTransfers:c.stats.Counters.MetricsTransfers.Load()+1,
 			ClientFrames:c.stats.Counters.ClientFrames.Load(),
 			ServerFrames:c.stats.Counters.ServerFrames.Load(),
+			CombinedWrites:c.stats.Counters.CombinedWrites.Load(),
 		},
 	}
 }
@@ -78,5 +80,6 @@ func (a *Agent) mergeMetrics(payload []byte) error {
 	a.opts.Stats.Counters.MetricsTransfers.Add(mp.Counters.MetricsTransfers)
 	a.opts.Stats.Counters.ClientFrames.Add(mp.Counters.ClientFrames)
 	a.opts.Stats.Counters.ServerFrames.Add(mp.Counters.ServerFrames)
+	a.opts.Stats.Counters.CombinedWrites.Add(mp.Counters.CombinedWrites)
 	return nil
 }

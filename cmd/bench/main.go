@@ -108,6 +108,8 @@ type gate struct {
 
 type summary struct {
 	MeasurementSeconds float64       `json:"measurement_seconds"`
+	SampleCoverageSeconds float64    `json:"sample_coverage_seconds"`
+	ClientSentRate float64           `json:"client_sent_msgs_per_s"`
 	UpgradesCompleted  int           `json:"upgrades_completed"`
 	SteadyCombinedRate float64       `json:"steady_combined_msgs_per_s"`
 	ClientRate         float64       `json:"client_acked_msgs_per_s"`
@@ -272,7 +274,10 @@ func (b *bench) run() error {
 	fmt.Printf("bench: established %d connections; warmup %s\n", b.cfg.conns, b.cfg.warmup)
 	time.Sleep(b.cfg.warmup)
 
+	initial, err := b.ping()
+	if err != nil { return fmt.Errorf("initial window sample: %w", err) }
 	measureStart := time.Now()
+	b.samples = append(b.samples, sample{T: measureStart, Sent: initial.Sent, Acked: initial.Acked, Received: initial.Received})
 	measureEnd := measureStart.Add(b.cfg.duration)
 	upgradeStart := measureStart.Add(10 * time.Second)
 	gap := (b.cfg.duration - 10*time.Second - 30*time.Second) / time.Duration(maxInt(1, b.cfg.upgrades))
@@ -295,33 +300,17 @@ func (b *bench) run() error {
 	ticker := time.NewTicker(500 * time.Millisecond)
 	defer ticker.Stop()
 	statsTick := time.Now()
-	var lastPong *pong
-	var lastPongAt time.Time
 	for {
 		now := time.Now()
 		if now.After(measureEnd) {
 			break
 		}
 		if p, err := b.ping(); err == nil {
-			if lastPong != nil {
-				dt := now.Sub(lastPongAt)
-				if dt >= 100*time.Millisecond {
-					// Store the interval inside the sample so retention can be
-					// computed from real elapsed time rather than tick counts.
-					s := sample{
-						T: now, Sent: p.Sent, Acked: p.Acked, Received: p.Received,
-					}
-					b.mu.Lock()
-					// Derive per-interval rates and attach the previous sample's
-					// owner metadata by merging at report time; samples only need
-					// load-generator counters.
-					b.samples = append(b.samples, s)
-					b.mu.Unlock()
-					_ = dt
-				}
-			}
-			lastPong = &p
-			lastPongAt = now
+			b.mu.Lock()
+			b.samples = append(b.samples, sample{
+				T: time.Now(), Sent: p.Sent, Acked: p.Acked, Received: p.Received,
+			})
+			b.mu.Unlock()
 		}
 		if now.Sub(statsTick) >= 2*time.Second {
 			statsTick = now
@@ -333,11 +322,6 @@ func (b *bench) run() error {
 					b.samples[n-1].Active = st.Counters["active"]
 					b.samples[n-1].RSS = st.Runtime.RSSBytes
 					b.samples[n-1].FDs = st.Runtime.FDs
-				} else {
-					b.samples = append(b.samples, sample{
-						T: now, OwnerPID: st.Owner.PID, Phase: st.Migration.Phase,
-						Active: st.Counters["active"], RSS: st.Runtime.RSSBytes, FDs: st.Runtime.FDs,
-					})
 				}
 				b.mu.Unlock()
 			}
@@ -356,9 +340,18 @@ func (b *bench) run() error {
 		time.Sleep(500 * time.Millisecond)
 	}
 
-	// Let the last upgrade finish before shutting the load generator down.
+	// Close the measurement window before waiting for the last upgrade or
+	// draining. Neither late migration completion nor drain can inflate it.
+	finalWindow, windowErr := b.ping()
+	windowEnd := time.Now()
+	if windowErr == nil {
+		b.mu.Lock()
+		b.samples = append(b.samples, sample{T: windowEnd, Sent: finalWindow.Sent, Acked: finalWindow.Acked, Received: finalWindow.Received})
+		b.mu.Unlock()
+	}
+	measureElapsed := windowEnd.Sub(measureStart)
 	wg.Wait()
-	measureElapsed := time.Since(measureStart)
+	if windowErr != nil { fmt.Fprintf(os.Stderr, "bench: final window sample failed: %v\n", windowErr) }
 	fmt.Println("bench: measured window complete; stopping load generator")
 	if err := b.requestStopLoadgen(); err != nil {
 		fmt.Fprintf(os.Stderr, "bench: stop loadgen: %v\n", err)
@@ -829,6 +822,9 @@ func (b *bench) intervals() []interval {
 }
 
 func (b *bench) computeRetention(rep *report) {
+	// Use actual counters from the measured window, including migration.
+	// Do not depend on finding a non-migration interval.
+	rep.Summary.SampleCoverageSeconds, rep.Summary.ClientSentRate, rep.Summary.ClientRate, rep.Summary.ServerRate = measuredRates(b.samples)
 	ints := b.intervals()
 	if len(ints) == 0 {
 		return
@@ -892,18 +888,6 @@ func (b *bench) computeRetention(rep *report) {
 			sum += r
 		}
 		rep.Summary.AvgRetention = sum / float64(len(rets))
-	}
-	if len(ints) > 1 {
-		var acked, received int64
-		for _, in := range ints {
-			acked += in.Acked
-			received += in.Received
-		}
-		elapsed := ints[len(ints)-1].End.Sub(ints[0].Start).Seconds()
-		if elapsed > 0 {
-			rep.Summary.ClientRate = float64(acked) / elapsed
-			rep.Summary.ServerRate = float64(received) / elapsed
-		}
 	}
 }
 
@@ -985,7 +969,27 @@ func (b *bench) evaluate(rep *report) {
 	add("digest errors", "= 0", c["ack_digest_failures"]+c["server_checksum"] == 0, fmt.Sprintf("%d/%d", c["ack_digest_failures"], c["server_checksum"]))
 	add("payload/end mismatches", "= 0", c["server_pattern"]+c["server_size"]+c["end_mismatch"] == 0, fmt.Sprintf("%d/%d/%d", c["server_pattern"], c["server_size"], c["end_mismatch"]))
 	add("unacked client frames", "= 0", finalClientFrames == finalAcked, fmt.Sprintf("%d/%d", finalAcked, finalClientFrames))
+	// Retention alone can pass even at a fraction of the configured load.
+	// Allow at most 1% measurement-window deviation in each direction.
+	clientTarget := float64(b.cfg.conns) * b.cfg.rate
+	serverTarget := float64(b.cfg.conns) / b.cfg.interval.Seconds()
+	add("measurement sample coverage", ">= 98% of duration", rep.Summary.SampleCoverageSeconds >= b.cfg.duration.Seconds()*0.98, fmt.Sprintf("%.3fs", rep.Summary.SampleCoverageSeconds))
+	add("absolute client sent rate", fmt.Sprintf(">= %.0f/s", clientTarget*0.99), meetsRate(rep.Summary.ClientSentRate, clientTarget), fmt.Sprintf("%.0f/s", rep.Summary.ClientSentRate))
+	add("absolute client ACK rate", fmt.Sprintf(">= %.0f/s", clientTarget*0.99), meetsRate(rep.Summary.ClientRate, clientTarget), fmt.Sprintf("%.0f/s", rep.Summary.ClientRate))
+	add("absolute server delivery rate", fmt.Sprintf(">= %.0f/s", serverTarget*0.99), meetsRate(rep.Summary.ServerRate, serverTarget), fmt.Sprintf("%.0f/s", rep.Summary.ServerRate))
 	add("upgrades completed", fmt.Sprintf("=%d", b.cfg.upgrades), rep.Summary.UpgradesCompleted == b.cfg.upgrades, strconv.Itoa(rep.Summary.UpgradesCompleted))
+	if b.cfg.upgrades > 0 {
+		inWindow := 0
+		if start, ok := rep.Config["measure_start"].(time.Time); ok {
+			end := start.Add(time.Duration(rep.Summary.MeasurementSeconds * float64(time.Second)))
+			for _, u := range rep.Upgrades {
+				if u.Error == "" && u.ToPID != 0 && !u.RequestedAt.Before(start) && !u.CompletedAt.After(end) {
+					inWindow++
+				}
+			}
+		}
+		add("upgrades inside measurement", fmt.Sprintf("=%d", b.cfg.upgrades), inWindow == b.cfg.upgrades, strconv.Itoa(inWindow))
+	}
 	add("migration ambiguous", "= 0", final.Counters["migration_ambiguous"] == 0, strconv.FormatInt(final.Counters["migration_ambiguous"], 10))
 	add("old processes alive", "= 0", len(oldAlive) == 0, fmt.Sprintf("%v", oldAlive))
 	// Retention and handoff latency only exist when an upgrade ran. With zero

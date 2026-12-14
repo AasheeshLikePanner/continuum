@@ -4,6 +4,7 @@
 package loadgen
 
 import (
+	"bufio"
 	"bytes"
 	"crypto/rand"
 	"encoding/binary"
@@ -783,8 +784,12 @@ func (c *client) readLoop() {
 			c.fail(fmt.Errorf("reader panic: %v", r))
 		}
 	}()
+	// Handshake parsing is complete. A small bounded read-ahead buffer
+	// amortizes header/body reads without changing the independent verifier.
+	// In particular, a 156-byte DATA plus 60-byte ACK fit in one read.
+	reader := bufio.NewReaderSize(c.conn, 512)
 	for {
-		h, payload, err := cp.ReadFrameInto(c.conn, c.readBuf)
+		h, payload, err := cp.ReadFrameInto(reader, c.readBuf)
 		if err != nil {
 			if c.closing != nil && c.closing.Load() {
 				c.finish(nil, false)

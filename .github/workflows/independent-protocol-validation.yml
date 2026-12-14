@@ -40,6 +40,21 @@ jobs:
           cat /proc/sys/net/netfilter/nf_conntrack_max || true
           cat /sys/fs/cgroup/cpu.max || true
           cat /sys/fs/cgroup/memory.max || true
+      - name: Small real TCP integration gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/smoke-bin"
+          out="$RUNNER_TEMP/results/smoke"
+          mkdir -p "$bin" "$out"
+          go build -o "$bin/continuum" ./cmd/continuum
+          go build -o "$bin/loadgen" ./cmd/loadgen
+          go build -o "$bin/bench" ./cmd/bench
+          CONTINUUM_MIGRATION_BATCH=253 timeout --kill-after=5s 60s "$bin/bench" \
+            -conns 2000 -rate 1 -payload 128 -duration 20s -warmup 3s -defer-traffic \
+            -upgrades 2 -connect-rate 2000 -reactors 2 -loadgen-shards 2 \
+            -listen 127.0.0.1:9200 -admin 127.0.0.1:9201 -loadgen-admin 127.0.0.1:9301 \
+            -server-bin "$bin/continuum" -loadgen-bin "$bin/loadgen" -out "$out" -tag smoke
       - name: Protected 100K candidate benchmark
         shell: bash
         run: |

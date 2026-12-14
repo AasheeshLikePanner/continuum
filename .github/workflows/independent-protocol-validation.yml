@@ -8,7 +8,7 @@ permissions:
 jobs:
   validate:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 22
     env:
       GOMAXPROCS: "2"
     steps:
@@ -82,6 +82,9 @@ jobs:
             -reactors 2 -loadgen-epoll -defer-traffic -remote-loadgens "$tmp/inventory.json" \
             -listen "$ip:9400" -admin 127.0.0.1:9401 -loadgen-admin 127.0.0.1:9501 \
             -server-bin "$bin/continuum" -loadgen-bin "$bin/loadgen" -out "$RUNNER_TEMP/results/ssh-smoke" -tag ssh-smoke || { cat "$RUNNER_TEMP/results/ssh-smoke/"*.log; exit 1; }
+      - name: Protected 250K active bidirectional 5-minute scale test
+        shell: bash
+        run: bash scripts/protected-scale-ci.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:

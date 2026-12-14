@@ -1,0 +1,33 @@
+name: Linux reproducible lab bundle
+on:
+  push:
+    branches: [perf/independent-protocol-audit]
+    paths: [.github/workflows/linux-lab-bundle.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Compile reproducible local lab
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/lab/bin"
+          for app in bench continuum loadgen; do
+            CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/lab/bin/$app" "./cmd/$app"
+          done
+          git rev-parse HEAD > "$RUNNER_TEMP/lab/revision"
+          git archive HEAD | gzip > "$RUNNER_TEMP/lab/source.tar.gz"
+          (cd "$RUNNER_TEMP/lab"; sha256sum bin/* source.tar.gz revision > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-lab-bundle
+          path: ${{ runner.temp }}/lab
+          retention-days: 3

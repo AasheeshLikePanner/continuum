@@ -9,7 +9,7 @@ import(
 )
 func TestFinalAckDigestSurvivesMigration(t *testing.T){
  r:=&Reactor{stats:&telemetry.Server{}}
- s:=&Session{SessionID:71,State:session.New(71,1_000_000_000,128)}
+ s:=&Session{State:session.New(71,1_000_000_000,128)}
  s.State.SetFlag(session.FlagWelcomed,true)
  s.State.NextOut=3
  s.State.OutDigest=123456

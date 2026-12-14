@@ -157,6 +157,8 @@ type bench struct {
 		loadgenBin   string
 		serverCPUs   string
 		loadgenCPUs  string
+		serverProcs int
+		loadgenProcs int
 		shards       int
 		outDir       string
 		tag          string
@@ -206,6 +208,8 @@ func main() {
 	flag.DurationVar(&b.cfg.interval, "interval", time.Second, "server DATA interval per connection")
 	flag.DurationVar(&b.cfg.requestTO, "request-timeout", 5*time.Second, "admin HTTP timeout")
 	flag.BoolVar(&b.cfg.deferTraffic, "defer-traffic", false, "arm both traffic directions after every connection is established")
+	flag.IntVar(&b.cfg.serverProcs,"server-procs",0,"GOMAXPROCS for owner and successors; zero inherits environment")
+	flag.IntVar(&b.cfg.loadgenProcs,"loadgen-procs",0,"GOMAXPROCS per independent loadgen; zero inherits environment")
 	flag.Parse()
 
 	b.outDir = b.cfg.outDir
@@ -506,7 +510,9 @@ func (b *bench) startServer() error {
 	if err != nil {
 		return err
 	}
-	if b.cfg.deferTraffic { cmd.Env = append(os.Environ(), "CONTINUUM_DEFER_TRAFFIC=1") }
+	cmd.Env = os.Environ()
+	if b.cfg.serverProcs > 0 { cmd.Env = append(cmd.Env, "GOMAXPROCS="+strconv.Itoa(b.cfg.serverProcs)) }
+	if b.cfg.deferTraffic { cmd.Env = append(cmd.Env, "CONTINUUM_DEFER_TRAFFIC=1") }
 	cmd.Stdout = b.serverLog
 	cmd.Stderr = b.serverLog
 	if err := cmd.Start(); err != nil {
@@ -552,6 +558,7 @@ func (b *bench) startLoadgen() error {
 			return err
 		}
 		cmd.Env = append(os.Environ(),"CONTINUUM_COORDINATED_DRAIN=1")
+		if b.cfg.loadgenProcs > 0 { cmd.Env = append(cmd.Env, "GOMAXPROCS="+strconv.Itoa(b.cfg.loadgenProcs)) }
 		if b.cfg.deferTraffic { cmd.Env = append(cmd.Env, "CONTINUUM_DEFER_TRAFFIC=1") }
 		cmd.Stdout = b.loadgenLogs[i]
 		cmd.Stderr = b.loadgenLogs[i]
@@ -835,6 +842,7 @@ func (b *bench) buildReport(started, measureStart time.Time, elapsed time.Durati
 			"upgrades": b.cfg.upgrades, "connect_rate": b.cfg.connectRate,
 			"reactors": b.cfg.reactors, "interval": b.cfg.interval.String(),
 			"server_cpus": b.cfg.serverCPUs, "loadgen_cpus": b.cfg.loadgenCPUs,
+			"server_procs": b.cfg.serverProcs, "loadgen_procs": b.cfg.loadgenProcs,
 			"loadgen_shards": b.cfg.shards,
 			"measure_start": measureStart, "defer_traffic": b.cfg.deferTraffic,
 		},

@@ -192,15 +192,11 @@ func (r *Reactor) generateData(s *Session, now int64) {
 		return
 	}
 	if s.State.Out != nil && len(s.State.Out) >= r.cfg.OutHigh {
-		r.stats.Counters.MissedSchedules.Add(1)
-		s.State.NextSendAt = now + 100_000_000 // bounded retry under backpressure
-		r.timers.update(s)
+		r.advanceDataSlot(s, now, false)
 		return
 	}
 	if s.State.Out == nil && r.stats.Counters.QueuedBytes.Load() > r.cfg.GlobalQueuedMax {
-		r.stats.Counters.MissedSchedules.Add(1)
-		s.State.NextSendAt = now + 100_000_000
-		r.timers.update(s)
+		r.advanceDataSlot(s, now, false)
 		return
 	}
 	frame, digest, ok := protocol.AppendDataFrame(r.frameBuf[:0], s.SessionID, s.State.NextOut, protocol.DirServerToClient, r.cfg.PayloadBytes, s.State.OutDigest)
@@ -212,19 +208,23 @@ func (r *Reactor) generateData(s *Session, now int64) {
 		if s.closed {
 			return
 		}
-		r.stats.Counters.MissedSchedules.Add(1)
-		s.State.NextSendAt = now + 100_000_000
-		r.timers.update(s)
+		r.advanceDataSlot(s, now, false)
 		return
 	}
 	s.State.OutDigest = digest
 	s.State.NextOut++
 	r.stats.Counters.ServerFrames.Add(1)
 
+	r.advanceDataSlot(s, now, true)
+}
+
+// Even a blocked connection retains its original schedule. Retrying all
+// blocked sockets at now+100ms creates synchronized retry bursts and counts
+// retry attempts as offered slots. A failed current slot is missed exactly once.
+func (r *Reactor) advanceDataSlot(s *Session, now int64, sent bool) {
 	next, missed := advanceTimer(s.State.NextSendAt, now, int64(s.State.IntervalNanos))
-	if missed > 0 {
-		r.stats.Counters.MissedSchedules.Add(missed)
-	}
+	if !sent { missed++ }
+	if missed > 0 { r.stats.Counters.MissedSchedules.Add(missed) }
 	s.State.NextSendAt = next
 	r.timers.update(s)
 }

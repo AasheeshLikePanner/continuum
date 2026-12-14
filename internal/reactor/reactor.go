@@ -309,8 +309,8 @@ func (r *Reactor) resumeBudgetPaused() {
 			continue
 		}
 		s.budgetPaused = false
-		s.readPaused = false
-		r.enqueueReady(s)
+		s.readPaused = len(s.State.Out) >= r.cfg.OutHigh
+		if !s.readPaused { r.enqueueReady(s) }
 	}
 }
 
@@ -515,7 +515,7 @@ func (r *Reactor) service(s *Session) {
 }
 
 func (r *Reactor) readSession(s *Session) {
-	if s.closed || s.removed {
+	if s.closed || s.removed || s.readPaused {
 		return
 	}
 	if r.stats.Counters.QueuedBytes.Load() > r.cfg.GlobalQueuedMax {
@@ -598,7 +598,7 @@ func (r *Reactor) writeSession(s *Session) {
 	if len(s.State.Out) == 0 {
 		s.State.Out = nil
 		s.writeBlocked = false
-		if s.readPaused && (s.State.Out == nil || len(s.State.Out) < r.cfg.OutHigh/2) {
+		if s.readPaused && !s.budgetPaused {
 			s.readPaused = false
 			r.enqueueReady(s)
 		}

@@ -18,7 +18,7 @@ const (
 	// default opaque socket identity option (SO_COOKIE is 57 on Linux).
 	soCookie = 57
 
-	epollEvents = unix.EPOLLIN | unix.EPOLLRDHUP | unix.EPOLLET
+	epollEvents = unix.EPOLLIN | unix.EPOLLOUT | unix.EPOLLRDHUP | unix.EPOLLET
 )
 
 // Config is immutable after a reactor starts.
@@ -384,6 +384,7 @@ func (r *Reactor) dispatch(ev unix.EpollEvent) {
 			// real failure and avoid treating a half-close as a reset.
 			r.readSession(s)
 			if !s.closed && ev.Events&unix.EPOLLOUT != 0 {
+				s.writeBlocked = false
 				r.writeSession(s)
 			}
 			if !s.closed {
@@ -392,6 +393,7 @@ func (r *Reactor) dispatch(ev unix.EpollEvent) {
 			return
 		}
 		if ev.Events&unix.EPOLLOUT != 0 {
+			s.writeBlocked = false
 			r.writeSession(s)
 			if s.closed {
 				return
@@ -544,7 +546,7 @@ func (r *Reactor) readSession(s *Session) {
 }
 
 func (r *Reactor) writeSession(s *Session) {
-	if s.closed || s.removed || s.State.Out == nil {
+	if s.closed || s.removed || s.State.Out == nil || s.writeBlocked {
 		return
 	}
 	budget := r.cfg.WriteBudget
@@ -558,7 +560,7 @@ func (r *Reactor) writeSession(s *Session) {
 		}
 		if err != nil {
 			if err == unix.EAGAIN || err == unix.EWOULDBLOCK {
-				r.enableWrite(s)
+				s.writeBlocked = true
 				break
 			}
 			if err == unix.EINTR {
@@ -570,7 +572,7 @@ func (r *Reactor) writeSession(s *Session) {
 	}
 	if len(s.State.Out) == 0 {
 		s.State.Out = nil
-		r.disableWrite(s)
+		s.writeBlocked = false
 		if s.readPaused && (s.State.Out == nil || len(s.State.Out) < r.cfg.OutHigh/2) {
 			s.readPaused = false
 			r.enqueueReady(s)
@@ -644,27 +646,6 @@ func (r *Reactor) freeSlot(slot uint32) { r.freeSlots = append(r.freeSlots, slot
 func (r *Reactor) addEpoll(s *Session) error {
 	ev := tokenEvent(epollEvents, s.token)
 	return unix.EpollCtl(r.epfd, unix.EPOLL_CTL_ADD, s.fd, &ev)
-}
-
-func (r *Reactor) enableWrite(s *Session) {
-	if s.epollOut || s.closed || s.removed {
-		return
-	}
-	s.epollOut = true
-	r.modEpoll(s, epollEvents|unix.EPOLLOUT)
-}
-
-func (r *Reactor) disableWrite(s *Session) {
-	if !s.epollOut || s.closed || s.removed {
-		return
-	}
-	s.epollOut = false
-	r.modEpoll(s, epollEvents)
-}
-
-func (r *Reactor) modEpoll(s *Session, events uint32) {
-	ev := tokenEvent(events, s.token)
-	_ = unix.EpollCtl(r.epfd, unix.EPOLL_CTL_MOD, s.fd, &ev)
 }
 
 // closeKind maps the internal close reason prefixes to a counted category. The

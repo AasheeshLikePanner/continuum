@@ -27,7 +27,7 @@ type Session struct {
 	queued     bool
 	readPaused bool
 	budgetPaused bool // stopped by the global queued-bytes budget
-	epollOut   bool
+	writeBlocked bool // only set after EAGAIN; cleared on EPOLLOUT
 	removed    bool
 	closed     bool
 	draining   bool
@@ -237,6 +237,7 @@ func (r *Reactor) sendFrame(s *Session, frame []byte) bool {
 	if s.closed || s.removed || s.fd < 0 {
 		return false
 	}
+	if len(frame) > r.cfg.MaxOut { return false }
 	if s.State.Out != nil {
 		return r.appendOut(s, frame)
 	}
@@ -256,6 +257,7 @@ func (r *Reactor) sendFrame(s *Session, frame []byte) bool {
 			continue
 		}
 		if err == unix.EAGAIN || err == unix.EWOULDBLOCK {
+			s.writeBlocked = true
 			return r.appendOut(s, frame)
 		}
 		r.closeSession(s, fmt.Sprintf("write frame: %v", err))
@@ -267,9 +269,12 @@ func (r *Reactor) appendOut(s *Session, b []byte) bool {
 	if len(s.State.Out)+len(b) > r.cfg.MaxOut {
 		return false
 	}
+	wasEmpty := len(s.State.Out) == 0
 	s.State.Out = append(s.State.Out, b...)
 	r.stats.Counters.QueuedBytes.Add(int64(len(b)))
-	r.enableWrite(s)
+	// New userspace bytes do not create a kernel readiness edge.
+	// Schedule explicitly unless an actual EAGAIN requires waiting.
+	if wasEmpty && !s.writeBlocked { r.enqueueReady(s) }
 	return true
 }
 
@@ -304,9 +309,6 @@ func (r *Reactor) flushAck(s *Session) {
 	s.State.LastAckSent = acked
 	s.State.SetFlag(session.FlagPendingAck, false)
 	r.stats.Counters.AcksSent.Add(1)
-	if s.State.Out != nil {
-		r.writeSession(s)
-	}
 }
 
 func (r *Reactor) maybeSendMigrated(s *Session) {
@@ -474,18 +476,11 @@ func (r *Reactor) install(batch []Adopted, bump bool) error {
 			timerIndex: -1,
 		}
 		s.State.Generation = gen
-		if s.State.Out != nil {
-			s.epollOut = true
-		}
 		cookie, err := unix.GetsockoptUint64(a.FD, unix.SOL_SOCKET, soCookie)
 		if err == nil {
 			s.cookie = cookie
 		}
-		events := epollEvents
-		if s.epollOut {
-			events |= unix.EPOLLOUT
-		}
-		ev := tokenEvent(uint32(events), tok)
+		ev := tokenEvent(epollEvents, tok)
 		if err := unix.EpollCtl(r.epfd, unix.EPOLL_CTL_ADD, a.FD, &ev); err != nil {
 			r.freeSlot(slot)
 			_ = closeFD(a.FD)

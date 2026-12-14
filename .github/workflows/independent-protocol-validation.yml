@@ -52,12 +52,12 @@ jobs:
           go build -o "$bin/continuum" ./cmd/continuum
           go build -o "$bin/loadgen" ./cmd/loadgen
           go build -o "$bin/bench" ./cmd/bench
-          CONTINUUM_MIGRATION_WORKERS=4 CONTINUUM_MIGRATION_BATCH=253 timeout --kill-after=5s 60s "$bin/bench" \
+          CONTINUUM_SHORT_READ=1 CONTINUUM_MIGRATION_WORKERS=4 CONTINUUM_MIGRATION_BATCH=253 timeout --kill-after=5s 60s "$bin/bench" \
             -conns 2000 -rate 1 -payload 128 -duration 20s -warmup 3s -defer-traffic \
             -upgrades 2 -connect-rate 2000 -reactors 2 -loadgen-shards 2 -loadgen-epoll \
             -listen 127.0.0.1:9200 -admin 127.0.0.1:9201 -loadgen-admin 127.0.0.1:9301 \
             -server-bin "$bin/continuum" -loadgen-bin "$bin/loadgen" -out "$out" -tag smoke
-      - name: Profile full-rate 100K steady state and migration
+      - name: Controlled short-read A/B at 50K active connections
         shell: bash
         run: |
           set -euo pipefail
@@ -70,13 +70,16 @@ jobs:
           export CONTINUUM_MIGRATION_BATCH=253
           export CONTINUUM_MIGRATION_WORKERS=4
           failed=0
-          for mode in steady migration; do
-            port=10000
-            upgrades=0
-            if [[ "$mode" == migration ]]; then port=10200; upgrades=3; fi
+          trial=0
+          for mode in drain short short drain; do
+            trial=$((trial+1))
+            port=$((10000+200*trial))
+            upgrades=2
+            export CONTINUUM_SHORT_READ=0
+            if [[ "$mode" == short ]]; then export CONTINUUM_SHORT_READ=1; fi
             admin=$((port+1))
             lg=$((port+101))
-            out="$RUNNER_TEMP/results/$mode"
+            out="$RUNNER_TEMP/results/$trial-$mode"
             mkdir -p "$out"
             (
               for ((i=0;i<120;i++)); do
@@ -95,7 +98,7 @@ jobs:
             profiler=$!
             set +e
             /usr/bin/time -v -o "$out/time.txt" timeout --kill-after=5s 180s "$bin/bench" \
-              -conns 100000 -rate 1 -payload 128 -duration 45s -warmup 5s -defer-traffic \
+              -conns 50000 -rate 1 -payload 128 -duration 30s -warmup 5s -defer-traffic \
               -upgrades "$upgrades" -connect-rate 2000 -reactors 4 -loadgen-shards 4 \
               -server-procs 4 -loadgen-procs 1 -loadgen-epoll \
               -listen "127.0.0.1:$port" -admin "127.0.0.1:$admin" -loadgen-admin "127.0.0.1:$lg" \

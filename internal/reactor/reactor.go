@@ -3,6 +3,7 @@ package reactor
 import (
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -41,6 +42,7 @@ type Config struct {
 	MaxFrames   int
 	ScratchSize int
 	DeferTraffic bool // benchmark-only: arm after establishment
+	ShortRead bool // opt-in stream short-read optimization
 }
 
 func (c *Config) defaults() {
@@ -160,6 +162,7 @@ type View struct {
 
 func New(cfg Config, stats *telemetry.Server) (*Reactor, error) {
 	cfg.defaults()
+	cfg.ShortRead = cfg.ShortRead || os.Getenv("CONTINUUM_SHORT_READ") == "1"
 	epfd, err := unix.EpollCreate1(unix.EPOLL_CLOEXEC)
 	if err != nil {
 		return nil, fmt.Errorf("reactor %d: epoll_create1: %w", cfg.ID, err)
@@ -413,7 +416,10 @@ func (r *Reactor) dispatch(ev unix.EpollEvent) {
 			}
 		}
 		if ev.Events&(unix.EPOLLIN|unix.EPOLLRDHUP) != 0 {
-			r.readSession(s)
+			// A short read exhausts a stream socket's current read space.
+			// Still read through EOF when a hangup/error was reported.
+			short := r.cfg.ShortRead && ev.Events&(unix.EPOLLRDHUP|unix.EPOLLHUP|unix.EPOLLERR)==0
+			r.readSessionReady(s,short)
 			if s.closed {
 				return
 			}
@@ -513,6 +519,11 @@ func (r *Reactor) service(s *Session) {
 }
 
 func (r *Reactor) readSession(s *Session) {
+	// Local requeues and ownership restoration use conservative draining.
+	r.readSessionReady(s,false)
+}
+
+func (r *Reactor) readSessionReady(s *Session, allowShort bool) {
 	if s.closed || s.removed || s.readPaused {
 		return
 	}
@@ -544,6 +555,7 @@ func (r *Reactor) readSession(s *Session) {
 				s.readPaused = true
 				break
 			}
+			if allowShort && err==nil && n<len(r.scratch) {break}
 			continue
 		}
 		if n == 0 {

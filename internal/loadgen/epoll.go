@@ -8,6 +8,7 @@ import(
 	"errors"
 	"fmt"
 	"net"
+	"os"
 	"time"
 	"golang.org/x/sys/unix"
 	cp "github.com/aasheesh/continuum/internal/clientproto"
@@ -36,6 +37,7 @@ type epLoop struct{
 	readReady,writeReady []*epClient
 	queued int
 	pendingData int
+	shortRead bool
 	scratch []byte
 	payload,frame,ackFrame []byte
 	ackPayload [32]byte
@@ -206,7 +208,7 @@ func(e *epClient)consume(b []byte)error{
 	}
 	return nil
 }
-func(e *epClient)read()error{
+func(e *epClient)read(allowShort bool)error{
 	if e.fd<0 || e.endPending{return nil}
 	for i:=0;i<16;i++{
 		n,err:=unix.Read(e.fd,e.owner.scratch)
@@ -216,6 +218,7 @@ func(e *epClient)read()error{
 				return err
 			}
 			if e.fd<0 || e.endPending{return nil}
+			if allowShort && err==nil && n<len(e.owner.scratch){return nil}
 		}
 		if err==unix.EINTR{continue}
 		if err==unix.EAGAIN{return nil}
@@ -225,10 +228,10 @@ func(e *epClient)read()error{
 	if !e.readQueued{e.readQueued=true;e.owner.readReady=append(e.owner.readReady,e)}
 	return nil
 }
-func(l *epLoop)service(e *epClient,read,write bool){
+func(l *epLoop)service(e *epClient,read,write,allowShort bool){
 	if e.fd<0{return}
 	if write{if err:=e.flush();err!=nil{e.c.m.WriteErrors.Add(1);e.c.fail(err);return}}
-	if read{if err:=e.read();err!=nil{e.c.fail(err)}}
+	if read{if err:=e.read(allowShort);err!=nil{e.c.fail(err)}}
 }
 func epPhase(id uint64,interval int64)int64{
 	x:=id^0x6a09e667f3bcc909
@@ -241,7 +244,7 @@ func(d *driver)runEpoll(clients []*client)(runErr error){
 	epfd,err:=unix.EpollCreate1(unix.EPOLL_CLOEXEC)
 	if err!=nil{d.finish(clients,d.closing,true);return err}
 	defer unix.Close(epfd)
-	l:=&epLoop{d:d,clients:clients,epfd:epfd,scratch:make([]byte,64<<10),payload:make([]byte,d.cfg.Payload),frame:make([]byte,0,cp.HeaderSize+d.cfg.Payload),ackFrame:make([]byte,0,cp.HeaderSize+32)}
+	l:=&epLoop{d:d,clients:clients,epfd:epfd,shortRead:os.Getenv("CONTINUUM_SHORT_READ")=="1",scratch:make([]byte,64<<10),payload:make([]byte,d.cfg.Payload),frame:make([]byte,0,cp.HeaderSize+d.cfg.Payload),ackFrame:make([]byte,0,cp.HeaderSize+32)}
 	defer func(){
 		for _,c:=range clients{
 			if c!=nil && c.ep!=nil && c.ep.fd>=0{
@@ -292,10 +295,10 @@ func(d *driver)runEpoll(clients []*client)(runErr error){
 			}
 		}
 		n:=min(len(l.readReady),128)
-		for _,e:=range l.readReady[:n]{e.readQueued=false;l.service(e,true,false)}
+		for _,e:=range l.readReady[:n]{e.readQueued=false;l.service(e,true,false,false)}
 		l.readReady=l.readReady[n:]
 		n=min(len(l.writeReady),128)
-		for _,e:=range l.writeReady[:n]{e.writeQueued=false;l.service(e,false,true)}
+		for _,e:=range l.writeReady[:n]{e.writeQueued=false;l.service(e,false,true,false)}
 		l.writeReady=l.writeReady[n:]
 		timeout:=5
 		if len(l.readReady)>0 || len(l.writeReady)>0{timeout=0}
@@ -312,7 +315,7 @@ func(d *driver)runEpoll(clients []*client)(runErr error){
 			e:=clients[i].ep
 			if e.fd<0{continue}
 			if ev.Events&unix.EPOLLOUT!=0{e.blocked=false}
-			l.service(e,ev.Events&(unix.EPOLLIN|unix.EPOLLRDHUP|unix.EPOLLHUP|unix.EPOLLERR)!=0,ev.Events&unix.EPOLLOUT!=0)
+			l.service(e,ev.Events&(unix.EPOLLIN|unix.EPOLLRDHUP|unix.EPOLLHUP|unix.EPOLLERR)!=0,ev.Events&unix.EPOLLOUT!=0,l.shortRead && ev.Events&(unix.EPOLLRDHUP|unix.EPOLLHUP|unix.EPOLLERR)==0)
 		}
 	}
 	if !ready{return errors.New("all sockets ended before coordinated drain")}

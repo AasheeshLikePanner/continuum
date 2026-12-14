@@ -51,6 +51,7 @@ type Agent struct {
 
 	promoted bool
 	hasCommit bool
+	trace *waveTrace
 }
 
 func NewAgent(opts AgentOptions) *Agent {
@@ -92,6 +93,7 @@ func (a *Agent) setView(phase string, tid uint64) {
 // partially initialized owner.
 func (a *Agent) Serve(ctrl *Control) error {
 	defer a.closePrepared()
+	if os.Getenv("CONTINUUM_TRACE_MIGRATION")=="1"{a.trace=newWaveTrace();defer func(){a.trace.report("successor");a.trace=nil}()}
 	for {
 		typ, tid, payload, fds, err := ctrl.Recv()
 		if err != nil {
@@ -404,6 +406,7 @@ func (a *Agent) handleCommitWave(ctrl *Control,tid uint64,payload []byte) error 
 	a.nextReactor=(a.nextReactor+len(ids))%len(a.opts.Reactors)
 	a.hasCommit=true
 	a.setView("activating-wave",tid)
+	started:=monoNow()
 	var wg sync.WaitGroup
 	errs:=make([]error,len(ids))
 	for i:=range ids{
@@ -411,6 +414,7 @@ func (a *Agent) handleCommitWave(ctrl *Control,tid uint64,payload []byte) error 
 		go func(i int){defer wg.Done();errs[i]=a.activateOn(groups[i],targets[i])}(i)
 	}
 	wg.Wait()
+	if a.trace!=nil{n:=0;for _,g:=range groups{n+=len(g.states)};a.trace.observe(n,0,0,monoNow()-started,0)}
 	var first error
 	for i,id:=range ids{
 		delete(a.prepared,id)

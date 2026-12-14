@@ -40,6 +40,7 @@ type Coordinator struct {
 	ambiguous     bool
 
 	inProgress atomic.Bool
+	trace *waveTrace // owned exclusively by Run
 }
 
 type Options struct {
@@ -162,6 +163,7 @@ func (c *Coordinator) Run(ctrl *Control, peerPID int, peerBuild string, detach f
 		c.inProgress.Store(false)
 	}()
 	start := time.Now()
+	if os.Getenv("CONTINUUM_TRACE_MIGRATION")=="1"{c.trace=newWaveTrace();defer func(){c.trace.report("coordinator");c.trace=nil}()}
 	tid := c.transferSeq.Add(1) << 8
 	c.setPhase("migrating-sessions", tid, peerPID, peerBuild)
 	if c.opts.Workers>1 {

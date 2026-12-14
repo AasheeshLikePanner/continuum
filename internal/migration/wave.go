@@ -49,6 +49,7 @@ func(c *Coordinator)migrateWave(ctrl *Control,tid *uint64,peerPID int,peerBuild 
 		}
 	}
 	if len(groups)==0{return nil}
+	quiesceAt:=monoNow()
 	var wg sync.WaitGroup
 	for i:=range groups{
 		wg.Add(1)
@@ -58,6 +59,7 @@ func(c *Coordinator)migrateWave(ctrl *Control,tid *uint64,peerPID int,peerBuild 
 		}(i)
 	}
 	wg.Wait()
+	quiescedAt:=monoNow()
 	var first error
 	active:=groups[:0]
 	for _,g:=range groups{
@@ -123,6 +125,7 @@ func(c *Coordinator)migrateWave(ctrl *Control,tid *uint64,peerPID int,peerBuild 
 			c.stats.Counters.MigrationBytes.Add(int64(total))
 		}
 	}
+	preparedAt:=monoNow()
 	waveID:=*tid
 	*tid+=2
 	payload:=encodeWave(ids)
@@ -152,6 +155,7 @@ func(c *Coordinator)migrateWave(ctrl *Control,tid *uint64,peerPID int,peerBuild 
 		c.stats.Counters.MigratedOut.Add(int64(len(g.prep)))
 		c.stats.Counters.Quiescing.Add(-int64(len(g.prep)))
 	}
+	if c.trace!=nil{n:=0;for _,g:=range groups{n+=len(g.prep)};c.trace.observe(n,quiescedAt-quiesceAt,preparedAt-quiescedAt,now-preparedAt,monoNow()-now)}
 	c.mu.Lock()
 	c.pendingWave=nil
 	c.sentCommit=false

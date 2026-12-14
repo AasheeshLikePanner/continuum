@@ -142,7 +142,7 @@ func (r *Reactor) handleFrame(s *Session, h protocol.Header, payload []byte) err
 		s.State.AckDigest = digest
 		s.State.ExpectedIn++
 		s.State.SetFlag(session.FlagPendingAck, true)
-		r.stats.Counters.ClientFrames.Add(1)
+		r.addClientFrames(1)
 		return nil
 
 	case protocol.TypeAck:
@@ -165,7 +165,7 @@ func (r *Reactor) handleFrame(s *Session, h protocol.Header, payload []byte) err
 		if ack.Sequence > s.State.LastAckedOut {
 			s.State.LastAckedOut = ack.Sequence
 		}
-		r.stats.Counters.AcksReceived.Add(1)
+		r.addAcksReceived(1)
 		return nil
 
 	default:
@@ -216,7 +216,7 @@ func (r *Reactor) generateData(s *Session, now int64) {
 	}
 	s.State.OutDigest = digest
 	s.State.NextOut++
-	r.stats.Counters.ServerFrames.Add(1)
+	r.addServerFrames(1)
 
 	r.advanceDataSlot(s, now, true)
 }
@@ -227,7 +227,7 @@ func (r *Reactor) generateData(s *Session, now int64) {
 func (r *Reactor) advanceDataSlot(s *Session, now int64, sent bool) {
 	next, missed := advanceTimer(s.State.NextSendAt, now, int64(s.State.IntervalNanos))
 	if !sent { missed++ }
-	if missed > 0 { r.stats.Counters.MissedSchedules.Add(missed) }
+	if missed > 0 { r.addMissedSchedules(missed) }
 	s.State.NextSendAt = next
 	r.timers.update(s)
 }
@@ -247,7 +247,7 @@ func (r *Reactor) sendFrame(s *Session, frame []byte) bool {
 	for {
 		n, err := unix.Write(s.fd, frame)
 		if n > 0 {
-			r.stats.Counters.BytesOut.Add(int64(n))
+			r.addBytesOut(int64(n))
 			frame = frame[n:]
 		}
 		if err == nil {
@@ -315,7 +315,7 @@ func (r *Reactor) flushAck(s *Session) {
 	}
 	s.State.LastAckSent = acked
 	s.State.SetFlag(session.FlagPendingAck, false)
-	r.stats.Counters.AcksSent.Add(1)
+	r.addAcksSent(1)
 }
 
 func (r *Reactor) maybeSendMigrated(s *Session) {

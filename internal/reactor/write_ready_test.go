@@ -52,6 +52,7 @@ func TestQueuedWriteAfterInitialWritableEdge(t *testing.T) {
 	deadline:=time.Now().Add(time.Second)
 	for len(s.State.Partial)<7&&time.Now().Before(deadline){
 		n,err:=unix.EpollWait(r.epfd,events[:],50)
+		if err==unix.EINTR{continue}
 		if err!=nil{t.Fatal(err)}
 		for _,ev:=range events[:n]{r.dispatch(ev)}
 		r.processReady(16)
@@ -126,6 +127,7 @@ func testBlockedWriteResumes(t *testing.T,dynamic bool) {
 	deadline:=time.Now().Add(4*time.Second)
 	for len(s.State.Out)>0 && time.Now().Before(deadline) {
 		n,err:=unix.EpollWait(r.epfd,events[:],100)
+		if err==unix.EINTR{continue}
 		if err!=nil {t.Fatal(err)}
 		for _,ev:=range events[:n] {r.dispatch(ev)}
 		r.processReady(16)

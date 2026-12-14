@@ -44,6 +44,7 @@ type Config struct {
 	DeferTraffic bool // benchmark-only: arm after establishment
 	ShortRead bool // opt-in stream short-read optimization
 	DynamicWriteInterest bool // opt-in: EPOLLOUT only after EAGAIN
+	BatchHotCounters bool // opt-in reactor-local accounting
 }
 
 func (c *Config) defaults() {
@@ -111,6 +112,7 @@ type Reactor struct {
 	scratch  []byte
 	frameBuf []byte
 
+	hot hotCounters // reactor-owned, published between bounded rounds
 	trafficArmed bool // reactor-owned
 	active atomic.Int64
 }
@@ -166,6 +168,7 @@ func New(cfg Config, stats *telemetry.Server) (*Reactor, error) {
 	cfg.defaults()
 	cfg.ShortRead = cfg.ShortRead || os.Getenv("CONTINUUM_SHORT_READ") == "1"
 	cfg.DynamicWriteInterest = cfg.DynamicWriteInterest || os.Getenv("CONTINUUM_DYNAMIC_OUT") == "1"
+	cfg.BatchHotCounters=cfg.BatchHotCounters||os.Getenv("CONTINUUM_BATCH_COUNTERS")=="1"
 	epfd, err := unix.EpollCreate1(unix.EPOLL_CLOEXEC)
 	if err != nil {
 		return nil, fmt.Errorf("reactor %d: epoll_create1: %w", cfg.ID, err)
@@ -223,7 +226,9 @@ const phaseSlice = time.Millisecond
 func (r *Reactor) loop() {
 	events := make([]unix.EpollEvent, 512)
 	eventHead, eventEnd := 0, 0
+	defer r.flushHot()
 	for {
+		r.flushHot()
 		r.drainCommands()
 		if r.stop.Load() {
 			r.shutdown()
@@ -232,6 +237,7 @@ func (r *Reactor) loop() {
 		r.runTimersUntil(monoNow(),512,time.Now().Add(phaseSlice))
 		r.processReadyUntil(512,time.Now().Add(phaseSlice))
 		r.resumeBudgetPaused()
+		r.flushHot()
 
 		if eventHead == eventEnd {
 			n,err := unix.EpollWait(r.epfd,events,r.computeTimeout())
@@ -555,7 +561,7 @@ func (r *Reactor) readSessionReady(s *Session, allowShort bool) {
 		n, err := unix.Read(s.fd, r.scratch)
 		if n > 0 {
 			s.lastRecvAt = monoNow()
-			r.stats.Counters.BytesIn.Add(int64(n))
+			r.addBytesIn(int64(n))
 			budget -= n
 			frames += 1 + n/128
 			if e := r.consume(s, r.scratch[:n]); e != nil {
@@ -603,7 +609,7 @@ func (r *Reactor) writeSession(s *Session) {
 		n, err := unix.Write(s.fd, s.State.Out)
 		if n > 0 {
 			budget -= n
-			r.stats.Counters.BytesOut.Add(int64(n))
+			r.addBytesOut(int64(n))
 			r.stats.Counters.QueuedBytes.Add(-int64(n))
 			s.State.Out = s.State.Out[n:]
 		}

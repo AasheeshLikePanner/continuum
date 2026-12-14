@@ -166,6 +166,7 @@ type bench struct {
 		interval     time.Duration
 		requestTO    time.Duration
 		deferTraffic bool
+		loadgenEpoll bool
 	}
 
 	outDir string
@@ -210,10 +211,12 @@ func main() {
 	flag.BoolVar(&b.cfg.deferTraffic, "defer-traffic", false, "arm both traffic directions after every connection is established")
 	flag.IntVar(&b.cfg.serverProcs,"server-procs",0,"GOMAXPROCS for owner and successors; zero inherits environment")
 	flag.IntVar(&b.cfg.loadgenProcs,"loadgen-procs",0,"GOMAXPROCS per independent loadgen; zero inherits environment")
+	flag.BoolVar(&b.cfg.loadgenEpoll,"loadgen-epoll",false,"use independent epoll verifier instead of per-connection goroutines")
 	flag.Parse()
 
 	b.outDir = b.cfg.outDir
 	b.serverURL = "http://" + b.cfg.admin
+	if b.cfg.loadgenEpoll && !b.cfg.deferTraffic {fatalf("epoll verifier requires -defer-traffic")}
 	if b.cfg.conns <= 0 || b.cfg.upgrades < 0 || b.cfg.duration < 10*time.Second {
 		fatalf("invalid benchmark configuration")
 	}
@@ -558,6 +561,7 @@ func (b *bench) startLoadgen() error {
 			return err
 		}
 		cmd.Env = append(os.Environ(),"CONTINUUM_COORDINATED_DRAIN=1")
+		if b.cfg.loadgenEpoll {cmd.Env=append(cmd.Env,"CONTINUUM_LOADGEN_EPOLL=1")}
 		if b.cfg.loadgenProcs > 0 { cmd.Env = append(cmd.Env, "GOMAXPROCS="+strconv.Itoa(b.cfg.loadgenProcs)) }
 		if b.cfg.deferTraffic { cmd.Env = append(cmd.Env, "CONTINUUM_DEFER_TRAFFIC=1") }
 		cmd.Stdout = b.loadgenLogs[i]
@@ -844,7 +848,7 @@ func (b *bench) buildReport(started, measureStart time.Time, elapsed time.Durati
 			"server_cpus": b.cfg.serverCPUs, "loadgen_cpus": b.cfg.loadgenCPUs,
 			"server_procs": b.cfg.serverProcs, "loadgen_procs": b.cfg.loadgenProcs,
 			"loadgen_shards": b.cfg.shards,
-			"measure_start": measureStart, "defer_traffic": b.cfg.deferTraffic,
+			"measure_start": measureStart, "defer_traffic": b.cfg.deferTraffic, "loadgen_epoll": b.cfg.loadgenEpoll,
 		},
 		StartedAt: started, EndedAt: time.Now(), ServerBin: b.cfg.serverBin, LoadgenBin: b.cfg.loadgenBin,
 		FinalServer: finalServer, FinalLoad: finalLoad,

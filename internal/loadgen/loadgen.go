@@ -47,6 +47,7 @@ type Config struct {
 	JSONPath       string
 	CSVPath        string
 	Build          string
+	Epoll bool // independent bounded event-loop verifier
 }
 
 func (c *Config) defaults() {
@@ -192,6 +193,7 @@ type client struct {
 	m   *Metrics
 	cfg *Config
 	startTraffic <-chan struct{}
+	ep *epClient
 
 	conn    net.Conn
 	session uint64
@@ -240,6 +242,8 @@ type client struct {
 
 func Run(cfg Config) error {
 	cfg.defaults()
+	cfg.Epoll = os.Getenv("CONTINUUM_LOADGEN_EPOLL") == "1"
+	if cfg.Epoll && (os.Getenv("CONTINUUM_DEFER_TRAFFIC") != "1" || os.Getenv("CONTINUUM_COORDINATED_DRAIN") != "1") {return errors.New("epoll verifier requires coordinated traffic and drain")}
 	m := newMetrics()
 	stopSend := make(chan struct{})
 	startTraffic := make(chan struct{})
@@ -321,6 +325,14 @@ func Run(cfg Config) error {
 			case <-abortCh:
 			}
 		}()
+	}
+	if cfg.Epoll {
+		err := driver.runEpoll(clients)
+		res := driver.result(clients, "")
+		driver.writeOutputs(res, clients)
+		if err != nil {return err}
+		if res.Violations != 0 || res.CleanEnds != int64(cfg.Conns) {return fmt.Errorf("epoll verification failed: violations=%d clean=%d/%d",res.Violations,res.CleanEnds,cfg.Conns)}
+		return nil
 	}
 	// Wait for an external stop-sending request (bench) or duration expiry.
 	<-stopSend
@@ -507,10 +519,10 @@ func (d *driver) connectOne(idx int) *client {
 		idx: idx, m: d.m, cfg: &d.cfg,
 		startTraffic: d.startTraffic,
 		done:       make(chan struct{}),
-		writerDone: make(chan struct{}),
 		stopSend:   d.stopSend,
 		closing:    d.closing,
 	}
+	if !d.cfg.Epoll {c.writerDone=make(chan struct{})}
 	d.m.Attempted.Add(1)
 	src := parseSourceIPs(d.cfg.SourceIPs)
 	dialer := net.Dialer{Timeout: d.cfg.ConnectTimeout}
@@ -605,6 +617,7 @@ func (d *driver) connectOne(idx int) *client {
 		if readBufSize < 256 {
 			readBufSize = 256 // control payloads must fit regardless of DATA size
 		}
+		if !d.cfg.Epoll {
 		c.readBuf = make([]byte, readBufSize)
 		c.payloadBuf = make([]byte, c.payload)
 		c.frameBuf = make([]byte, 0, cp.HeaderSize+c.payload)
@@ -612,6 +625,7 @@ func (d *driver) connectOne(idx int) *client {
 		// are only populated in the server-to-client direction.
 		c.ackPayload = make([]byte, 32)
 		c.ackFrame = make([]byte, 0, cp.HeaderSize+32)
+		}
 		c.buildFirst, c.buildLast = w.Build, w.Build
 		c.pidFirst, c.pidLast = w.PID, w.PID
 		c.sentDigest = cp.InitialDigest()
@@ -622,6 +636,13 @@ func (d *driver) connectOne(idx int) *client {
 		break
 	}
 	_ = conn.SetDeadline(time.Time{})
+	if d.cfg.Epoll {
+		fd,err:=takeTCPFD(conn)
+		if err!=nil {c.clean=false;c.err=err.Error();d.m.HandshakeFail.Add(1);_ = conn.Close();return c}
+		c.conn=nil
+		c.ep=&epClient{c:c,fd:fd,timerIndex:-1}
+		return c
+	}
 	go c.readLoop()
 	go c.writeLoop()
 	return c
@@ -654,6 +675,7 @@ func socketCookie(conn net.Conn) (uint64, error) {
 }
 
 func (c *client) writeFrame(frame []byte) error {
+	if c.ep!=nil{return c.ep.send(frame)}
 	c.writeMu.Lock()
 	defer c.writeMu.Unlock()
 	if c.cfg.SendTimeout > 0 {
@@ -826,181 +848,191 @@ func (c *client) readLoop() {
 			c.fail(fmt.Errorf("read: %w", err))
 			return
 		}
-		readAt := monoNow()
-		if h.SessionID != c.session {
-			c.m.ProtocolErrors.Add(1)
-			c.fail(cp.ErrSession)
-			return
-		}
-		switch h.Type {
-		case cp.TypeData:
-			if h.Sequence != c.expectedServer {
-				if h.Sequence < c.expectedServer {
-					c.m.ServerSeqErrors.Add(1)
-					c.fail(fmt.Errorf("%w: duplicate/old data seq %d expected %d", cp.ErrSequence, h.Sequence, c.expectedServer))
-					return
-				}
-				c.m.ServerSeqErrors.Add(1)
-				c.fail(fmt.Errorf("%w: gap seq %d expected %d", cp.ErrSequence, h.Sequence, c.expectedServer))
-				return
-			}
-			if len(payload) != c.payload {
-				c.m.ServerSize.Add(1)
-				c.fail(fmt.Errorf("data size %d want %d", len(payload), c.payload))
-				return
-			}
-			if !cp.CheckPayload(payload, c.session, cp.DirServerToClient, h.Sequence) {
-				c.m.ServerPattern.Add(1)
-				c.fail(cp.ErrPayload)
-				return
-			}
-			c.serverDigest = cp.DigestStep(c.serverDigest, h.Sequence, payload)
-			c.expectedServer++
-			c.m.ServerFrames.Add(1)
-			binary.LittleEndian.PutUint64(c.ackPayload[0:8], h.Sequence)
-			binary.LittleEndian.PutUint64(c.ackPayload[8:16], c.serverDigest)
-			frame := cp.EncodeFrame(c.ackFrame[:0], cp.TypeAck, c.session, 0, c.ackPayload)
-			if err := c.writeFrame(frame); err != nil {
-				if c.closing != nil && c.closing.Load() {
-					c.finish(nil, false)
-					return
-				}
-				c.fail(fmt.Errorf("ack write: %w", err))
-				return
-			}
-		case cp.TypeAck:
-			a, err := cp.DecodeAck(payload)
-			if err != nil {
-				c.m.ProtocolErrors.Add(1)
-				c.fail(err)
-				return
-			}
-			c.mu.Lock()
-			if c.ackValid && a.Sequence <= c.ackedSeq {
-				c.mu.Unlock()
-				c.m.DuplicateAcks.Add(1)
-				continue
-			}
-			idx := -1
-			for i := range c.inflight {
-				if c.inflight[i].seq == a.Sequence {
-					idx = i
-					break
-				}
-			}
-			if idx < 0 {
-				c.mu.Unlock()
-				c.m.AckSeqErrors.Add(1)
-				c.fail(fmt.Errorf("%w: ack for unsent seq %d", cp.ErrSequence, a.Sequence))
-				return
-			}
-			rec := c.inflight[idx]
-			newly := int64(idx + 1)
-			c.inflight = c.inflight[idx+1:]
-			c.ackedSeq = a.Sequence
-			c.ackedDigest = a.Digest
-			c.ackValid = true
-			c.mu.Unlock()
-
-			if rec.digest != a.Digest {
-				c.m.AckDigestFails.Add(1)
-				c.fail(fmt.Errorf("%w: ack seq %d", cp.ErrDigest, a.Sequence))
-				return
-			}
-			c.m.ClientFramesAcked.Add(newly)
-			lat := readAt - rec.intended
-			c.m.AckLatency.Observe(lat)
-			if h := c.m.windowAck.Load(); h != nil {
-				h.Observe(lat)
-			}
-			if rec.sent == 0 {
-				c.m.AckSendTimeRace.Add(1)
-			} else {
-				c.m.AckFromWrite.Observe(readAt - rec.sent)
-			}
-			serverProc := a.AckMonoNs - a.RecvMonoNs
-			upstream := a.RecvMonoNs - rec.sent
-			downstream := readAt - a.AckMonoNs
-			if serverProc < 0 {
-				c.m.ServerProcNeg.Add(1)
-			}
-			if downstream < 0 {
-				c.m.DownstreamNeg.Add(1)
-			}
-			if rec.sent != 0 && serverProc >= 0 && downstream >= 0 {
-				c.m.ServerProc.Observe(serverProc)
-				c.m.Downstream.Observe(downstream)
-				if upstream >= 0 {
-					c.m.Upstream.Observe(upstream)
-				} else {
-					// The server observed the frame before this goroutine
-					// resumed after the write syscall. The post-write stamp is
-					// simply later than the receive event; this is scheduling
-					// interleaving, not a clock disagreement.
-					c.m.LateWriteStamp.Add(1)
-				}
-			} else if rec.sent != 0 {
-				c.m.ClockAnomalies.Add(1)
-			}
-			c.m.AckProcess.Observe(monoNow() - readAt)
-		case cp.TypeMigrated:
-			mg, err := cp.DecodeMigrated(payload)
-			if err != nil {
-				c.m.ProtocolErrors.Add(1)
-				c.fail(err)
-				return
-			}
-			c.m.MigratedMarkers.Add(1)
-			if c.migrations == 0 {
-				c.m.ClientsMigrated.Add(1)
-			}
-			c.migrations++
-			if mg.ServerCookie != c.cookie {
-				c.m.CookieChanges.Add(1)
-				c.fail(fmt.Errorf("server SO_COOKIE changed across migration: %d -> %d", c.cookie, mg.ServerCookie))
-				return
-			}
-			if c.conn.LocalAddr().String() != c.localAddr || c.conn.RemoteAddr().String() != c.remoteAddr {
-				c.m.EndpointChanges.Add(1)
-				c.fail(errors.New("client endpoint changed across migration"))
-				return
-			}
-			c.buildLast = mg.Build
-			c.pidLast = mg.PID
-			c.m.noteBuild(mg.Build, mg.PID)
-		case cp.TypeEnd:
-			end, err := cp.DecodeEnd(payload)
-			if err != nil {
-				c.m.ProtocolErrors.Add(1)
-				c.fail(err)
-				return
-			}
-			c.endSeen.Store(true)
-			if end.NextSequence != c.expectedServer || end.Digest != c.serverDigest ||
-				end.Frames != c.expectedServer || end.Bytes != c.expectedServer*uint64(c.payload) {
-				c.m.EndMismatch.Add(1)
-				c.fail(fmt.Errorf("end mismatch next=%d/%d digest=%x/%x frames=%d/%d bytes=%d/%d",
-					end.NextSequence, c.expectedServer, end.Digest, c.serverDigest,
-					end.Frames, c.expectedServer, end.Bytes, c.expectedServer*uint64(c.payload)))
-				return
-			}
-			c.checkFinalAcks()
-			c.finish(nil, true)
-			return
-		case cp.TypeWelcome:
-			c.m.UnexpectedFrame.Add(1)
-			c.fail(errors.New("unexpected second welcome"))
-			return
-		case cp.TypeError:
-			c.m.ProtocolErrors.Add(1)
-			c.fail(fmt.Errorf("server error frame: %s", string(payload)))
-			return
-		default:
-			c.m.UnexpectedFrame.Add(1)
-			c.fail(fmt.Errorf("unexpected frame type %d", h.Type))
-			return
-		}
+		if !c.handleFrame(h,payload,monoNow()){return}
 	}
+}
+
+// Both transports use the same independent semantic verifier.
+func (c *client) handleFrame(h cp.Header,payload []byte,readAt int64) bool {
+	if h.SessionID != c.session {
+		c.m.ProtocolErrors.Add(1)
+		c.fail(cp.ErrSession)
+		return false
+	}
+	switch h.Type {
+	case cp.TypeData:
+		if h.Sequence != c.expectedServer {
+			if h.Sequence < c.expectedServer {
+				c.m.ServerSeqErrors.Add(1)
+				c.fail(fmt.Errorf("%w: duplicate/old data seq %d expected %d", cp.ErrSequence, h.Sequence, c.expectedServer))
+				return false
+			}
+			c.m.ServerSeqErrors.Add(1)
+			c.fail(fmt.Errorf("%w: gap seq %d expected %d", cp.ErrSequence, h.Sequence, c.expectedServer))
+			return false
+		}
+		if len(payload) != c.payload {
+			c.m.ServerSize.Add(1)
+			c.fail(fmt.Errorf("data size %d want %d", len(payload), c.payload))
+			return false
+		}
+		if !cp.CheckPayload(payload, c.session, cp.DirServerToClient, h.Sequence) {
+			c.m.ServerPattern.Add(1)
+			c.fail(cp.ErrPayload)
+			return false
+		}
+		c.serverDigest = cp.DigestStep(c.serverDigest, h.Sequence, payload)
+		c.expectedServer++
+		c.m.ServerFrames.Add(1)
+		binary.LittleEndian.PutUint64(c.ackPayload[0:8], h.Sequence)
+		binary.LittleEndian.PutUint64(c.ackPayload[8:16], c.serverDigest)
+		frame := cp.EncodeFrame(c.ackFrame[:0], cp.TypeAck, c.session, 0, c.ackPayload)
+		if err := c.writeFrame(frame); err != nil {
+			if c.closing != nil && c.closing.Load() {
+				c.finish(nil, false)
+				return false
+			}
+			c.fail(fmt.Errorf("ack write: %w", err))
+			return false
+		}
+	case cp.TypeAck:
+		a, err := cp.DecodeAck(payload)
+		if err != nil {
+			c.m.ProtocolErrors.Add(1)
+			c.fail(err)
+			return false
+		}
+		c.mu.Lock()
+		if c.ackValid && a.Sequence <= c.ackedSeq {
+			c.mu.Unlock()
+			c.m.DuplicateAcks.Add(1)
+			return true
+		}
+		idx := -1
+		for i := range c.inflight {
+			if c.inflight[i].seq == a.Sequence {
+				idx = i
+				break
+			}
+		}
+		if idx < 0 {
+			c.mu.Unlock()
+			c.m.AckSeqErrors.Add(1)
+			c.fail(fmt.Errorf("%w: ack for unsent seq %d", cp.ErrSequence, a.Sequence))
+			return false
+		}
+		rec := c.inflight[idx]
+		newly := int64(idx + 1)
+		c.inflight = c.inflight[idx+1:]
+		c.ackedSeq = a.Sequence
+		c.ackedDigest = a.Digest
+		c.ackValid = true
+		c.mu.Unlock()
+
+		if rec.digest != a.Digest {
+			c.m.AckDigestFails.Add(1)
+			c.fail(fmt.Errorf("%w: ack seq %d", cp.ErrDigest, a.Sequence))
+			return false
+		}
+		c.m.ClientFramesAcked.Add(newly)
+		lat := readAt - rec.intended
+		c.m.AckLatency.Observe(lat)
+		if h := c.m.windowAck.Load(); h != nil {
+			h.Observe(lat)
+		}
+		if rec.sent == 0 {
+			c.m.AckSendTimeRace.Add(1)
+		} else {
+			c.m.AckFromWrite.Observe(readAt - rec.sent)
+		}
+		serverProc := a.AckMonoNs - a.RecvMonoNs
+		upstream := a.RecvMonoNs - rec.sent
+		downstream := readAt - a.AckMonoNs
+		if serverProc < 0 {
+			c.m.ServerProcNeg.Add(1)
+		}
+		if downstream < 0 {
+			c.m.DownstreamNeg.Add(1)
+		}
+		if rec.sent != 0 && serverProc >= 0 && downstream >= 0 {
+			c.m.ServerProc.Observe(serverProc)
+			c.m.Downstream.Observe(downstream)
+			if upstream >= 0 {
+				c.m.Upstream.Observe(upstream)
+			} else {
+				// The server observed the frame before this goroutine
+				// resumed after the write syscall. The post-write stamp is
+				// simply later than the receive event; this is scheduling
+				// interleaving, not a clock disagreement.
+				c.m.LateWriteStamp.Add(1)
+			}
+		} else if rec.sent != 0 {
+			c.m.ClockAnomalies.Add(1)
+		}
+		c.m.AckProcess.Observe(monoNow() - readAt)
+	case cp.TypeMigrated:
+		mg, err := cp.DecodeMigrated(payload)
+		if err != nil {
+			c.m.ProtocolErrors.Add(1)
+			c.fail(err)
+			return false
+		}
+		c.m.MigratedMarkers.Add(1)
+		if c.migrations == 0 {
+			c.m.ClientsMigrated.Add(1)
+		}
+		c.migrations++
+		if mg.ServerCookie != c.cookie {
+			c.m.CookieChanges.Add(1)
+			c.fail(fmt.Errorf("server SO_COOKIE changed across migration: %d -> %d", c.cookie, mg.ServerCookie))
+			return false
+		}
+		if !c.sameEndpoint() {
+			c.m.EndpointChanges.Add(1)
+			c.fail(errors.New("client endpoint changed across migration"))
+			return false
+		}
+		c.buildLast = mg.Build
+		c.pidLast = mg.PID
+		c.m.noteBuild(mg.Build, mg.PID)
+	case cp.TypeEnd:
+		end, err := cp.DecodeEnd(payload)
+		if err != nil {
+			c.m.ProtocolErrors.Add(1)
+			c.fail(err)
+			return false
+		}
+		c.endSeen.Store(true)
+		if end.NextSequence != c.expectedServer || end.Digest != c.serverDigest ||
+			end.Frames != c.expectedServer || end.Bytes != c.expectedServer*uint64(c.payload) {
+			c.m.EndMismatch.Add(1)
+			c.fail(fmt.Errorf("end mismatch next=%d/%d digest=%x/%x frames=%d/%d bytes=%d/%d",
+				end.NextSequence, c.expectedServer, end.Digest, c.serverDigest,
+				end.Frames, c.expectedServer, end.Bytes, c.expectedServer*uint64(c.payload)))
+			return false
+		}
+		c.checkFinalAcks()
+		if c.ep!=nil && c.ep.fd>=0 && len(c.ep.out)>0 {c.ep.endPending=true;return true}
+		c.finish(nil, true)
+		return false
+	case cp.TypeWelcome:
+		c.m.UnexpectedFrame.Add(1)
+		c.fail(errors.New("unexpected second welcome"))
+		return false
+	case cp.TypeError:
+		c.m.ProtocolErrors.Add(1)
+		c.fail(fmt.Errorf("server error frame: %s", string(payload)))
+		return false
+	default:
+		c.m.UnexpectedFrame.Add(1)
+		c.fail(fmt.Errorf("unexpected frame type %d", h.Type))
+		return false
+	}
+	return true
+}
+func(c *client)sameEndpoint()bool{
+	if c.ep!=nil{return c.ep.sameIdentity()}
+	return c.conn.LocalAddr().String()==c.localAddr && c.conn.RemoteAddr().String()==c.remoteAddr
 }
 
 func (c *client) checkFinalAcks() {
@@ -1039,7 +1071,7 @@ func (c *client) finish(err error, clean bool) {
 			c.clean = true
 			c.m.CleanEnds.Add(1)
 		}
-		_ = c.conn.Close()
+		if c.ep!=nil {c.ep.close()} else if c.conn!=nil {_ = c.conn.Close()}
 		close(c.done)
 		c.m.Finished.Add(1)
 	})
@@ -1200,7 +1232,7 @@ func (d *driver) writeOutputs(res Result, clients []*client) {
 				c.mu.Unlock()
 				_ = w.Write([]string{
 					strconv.Itoa(c.idx), strconv.FormatUint(c.session, 10), strconv.FormatUint(c.clientCookie, 10), strconv.FormatUint(c.cookie, 10),
-					strconv.FormatBool(c.conn != nil), strconv.FormatInt(sent, 10), strconv.FormatInt(acked, 10),
+					strconv.FormatBool(c.conn != nil || c.ep!=nil), strconv.FormatInt(sent, 10), strconv.FormatInt(acked, 10),
 					strconv.FormatUint(c.expectedServer, 10), strconv.Itoa(c.migrations), strconv.FormatBool(c.clean),
 					c.buildFirst, c.buildLast, strconv.FormatUint(uint64(c.pidFirst), 10), strconv.FormatUint(uint64(c.pidLast), 10), c.err,
 				})
@@ -1216,10 +1248,9 @@ func (d *driver) writeOutputs(res Result, clients []*client) {
 
 func (d *driver) finish(clients []*client, closing *atomic.Bool, mark bool) {
 	closing.Store(true)
-	for _, c := range clients {
-		if c != nil && c.conn != nil {
-			_ = c.conn.Close()
-		}
+	for _,c:=range clients{
+		if c==nil {continue}
+		if c.ep!=nil {c.ep.close()} else if c.conn!=nil {_ = c.conn.Close()}
 	}
 }
 

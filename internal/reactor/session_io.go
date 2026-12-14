@@ -19,6 +19,7 @@ type Session struct {
 
 	fd    int
 	slot  uint32
+	activeIndex uint32 // index in the compact active-slot vector
 	gen   uint64
 	token uint64
 	cookie uint64
@@ -414,12 +415,12 @@ func (r *Reactor) peerEOF(s *Session) {
 func (r *Reactor) quiesce(n, maxBytes int) quiesceResult {
 	var res quiesceResult
 	if n <= 0 {
-		res.active = len(r.sessions)
+		res.active = r.sessions.len()
 		return res
 	}
-	res.prepared = make([]Prepared,0,min(n,len(r.sessions)))
+	res.prepared = make([]Prepared,0,min(n,r.sessions.len()))
 	used := 0
-	for slot, s := range r.sessions {
+	for slot, s := range r.sessions.each {
 		if n <= 0 {
 			break
 		}
@@ -437,7 +438,7 @@ func (r *Reactor) quiesce(n, maxBytes int) quiesceResult {
 		// Explicitly remove from epoll before the fd leaves this reactor.
 		_ = unix.EpollCtl(r.epfd, unix.EPOLL_CTL_DEL, s.fd, nil)
 		r.removeTimer(s)
-		delete(r.sessions, slot)
+		r.sessions.remove(slot)
 		r.freeSlot(slot)
 		r.active.Add(-1)
 		r.stats.Counters.Active.Add(-1)
@@ -460,7 +461,7 @@ func (r *Reactor) quiesce(n, maxBytes int) quiesceResult {
 		used += len(snap)
 		n--
 	}
-	res.active = len(r.sessions)
+	res.active = r.sessions.len()
 	return res
 }
 
@@ -522,7 +523,7 @@ func (r *Reactor) install(batch []Adopted, bump bool) error {
 			batch[i].FD = -1
 			return fail(err)
 		}
-		r.sessions[slot] = s
+		r.sessions.put(slot,s)
 		if s.State.Out != nil { r.stats.Counters.QueuedBytes.Add(int64(len(s.State.Out))) }
 		r.active.Add(1)
 		r.stats.Counters.AdoptedIn.Add(1)

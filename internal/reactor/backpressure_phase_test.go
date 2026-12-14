@@ -20,10 +20,10 @@ func TestBackpressurePreservesOriginalSlots(t *testing.T) {
 }
 
 func TestBudgetResumeHonorsLocalBackpressure(t *testing.T) {
-	r:=&Reactor{cfg:Config{OutHigh:8,GlobalQueuedMax:1024},stats:&telemetry.Server{},sessions:map[uint32]*Session{}}
+	r:=&Reactor{cfg:Config{OutHigh:8,GlobalQueuedMax:1024},stats:&telemetry.Server{},sessions:sessionTable{}}
 	s:=&Session{State:session.New(1,1000000000,128),timerIndex:-1,token:makeToken(tokenKindSession,0,1),readPaused:true,budgetPaused:true}
 	s.State.Out=make([]byte,8)
-	r.sessions[0]=s
+	r.sessions.put(0,s)
 	r.budgetPaused=append(r.budgetPaused,s.token)
 	r.resumeBudgetPaused()
 	if !s.readPaused || s.budgetPaused || len(r.ready)!=0 {t.Fatal("global budget recovery bypassed socket backpressure")}

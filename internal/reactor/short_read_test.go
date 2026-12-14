@@ -32,7 +32,7 @@ func TestShortReadFragmentAndFinalFIN(t *testing.T) {
 	if err!=nil {unix.Close(fd);t.Fatal(err)}
 	defer r.shutdown()
 	if err:=r.addSession(NewConn{FD:fd,SessionID:1});err!=nil {unix.Close(fd);t.Fatal(err)}
-	s:=r.sessions[0]
+	s:=r.sessions.at(0)
 	s.State.SetFlag(session.FlagWelcomed,true)
 	r.processReady(16)
 	p:=make([]byte,128)

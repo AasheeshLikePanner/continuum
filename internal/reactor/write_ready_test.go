@@ -32,7 +32,7 @@ func TestQueuedWriteAfterInitialWritableEdge(t *testing.T) {
 	if err!=nil {unix.Close(fd);t.Fatal(err)}
 	defer r.shutdown()
 	if err:=r.addSession(NewConn{FD:fd,SessionID:1});err!=nil {unix.Close(fd);t.Fatal(err)}
-	s:=r.sessions[0]
+	s:=r.sessions.at(0)
 	r.processReady(16)
 	var events [8]unix.EpollEvent
 	for i:=0;i<8;i++ {
@@ -91,7 +91,7 @@ func testBlockedWriteResumes(t *testing.T,dynamic bool) {
 	if err!=nil {unix.Close(fd);t.Fatal(err)}
 	defer r.shutdown()
 	if err:=r.addSession(NewConn{FD:fd,SessionID:1});err!=nil {unix.Close(fd);t.Fatal(err)}
-	s:=r.sessions[0]
+	s:=r.sessions.at(0)
 	r.processReady(16)
 	var events [8]unix.EpollEvent
 	n,err:=unix.EpollWait(r.epfd,events[:],100)

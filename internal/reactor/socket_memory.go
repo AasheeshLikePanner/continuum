@@ -32,9 +32,9 @@ func socketMemory(fd int)([9]uint32,error){
  return v,nil
 }
 func(r *Reactor)sampleSocketMemory(n int)SocketMemorySample{
- out:=SocketMemorySample{Reactor:r.cfg.ID,Active:len(r.sessions)}
+ out:=SocketMemorySample{Reactor:r.cfg.ID,Active:r.sessions.len()}
  n=min(max(n,0),64)
- for _,s:=range r.sessions{
+ for _,s:=range r.sessions.each{
   if out.Sampled+out.Errors>=n{break}
   if s.closed||s.removed{continue}
   v,err:=socketMemory(s.fd)

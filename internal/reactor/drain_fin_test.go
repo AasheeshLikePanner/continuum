@@ -22,7 +22,7 @@ func TestDrainEndWaitsForPeerFIN(t *testing.T){
  r,err:=New(Config{DynamicWriteInterest:true},&telemetry.Server{})
  if err!=nil{unix.Close(fd);t.Fatal(err)};defer r.shutdown()
  if err=r.addSession(NewConn{FD:fd,SessionID:1});err!=nil{unix.Close(fd);t.Fatal(err)}
- s:=r.sessions[0];s.State.SetFlag(session.FlagWelcomed,true)
+ s:=r.sessions.at(0);s.State.SetFlag(session.FlagWelcomed,true)
  s.State.SetFlag(session.FlagDrain,true);s.draining=true
  r.maybeFinalize(s)
  if s.closed || !s.endHalfClosed{t.Fatal("END closed connection prematurely")}

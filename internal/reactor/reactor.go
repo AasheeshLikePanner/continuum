@@ -46,6 +46,7 @@ type Config struct {
 	DynamicWriteInterest bool // opt-in: EPOLLOUT only after EAGAIN
 	BatchHotCounters bool // opt-in reactor-local accounting
 	BucketTimers bool // opt-in bounded 1ms deadline buckets
+	IndexedSessions bool // direct token-slot lookup with dense active iteration
 }
 
 func (c *Config) defaults() {
@@ -99,7 +100,7 @@ type Reactor struct {
 	done     chan struct{}
 	loopErr  atomic.Value // error
 
-	sessions  map[uint32]*Session
+	sessions  sessionTable
 	freeSlots []uint32
 	nextSlot  uint32
 	nextGen   uint64
@@ -175,6 +176,7 @@ func New(cfg Config, stats *telemetry.Server) (*Reactor, error) {
 	cfg.DynamicWriteInterest = cfg.DynamicWriteInterest || os.Getenv("CONTINUUM_DYNAMIC_OUT") == "1"
 	cfg.BatchHotCounters=cfg.BatchHotCounters||os.Getenv("CONTINUUM_BATCH_COUNTERS")=="1"
 	cfg.BucketTimers=cfg.BucketTimers||os.Getenv("CONTINUUM_BUCKET_TIMERS")=="1"
+	cfg.IndexedSessions=cfg.IndexedSessions||os.Getenv("CONTINUUM_INDEXED_SESSIONS")=="1"
 	epfd, err := unix.EpollCreate1(unix.EPOLL_CLOEXEC)
 	if err != nil {
 		return nil, fmt.Errorf("reactor %d: epoll_create1: %w", cfg.ID, err)
@@ -199,7 +201,7 @@ func New(cfg Config, stats *telemetry.Server) (*Reactor, error) {
 		cmds:     make(chan command, 2048),
 		started:  make(chan struct{}),
 		done:     make(chan struct{}),
-		sessions: make(map[uint32]*Session, 1024),
+		sessions: sessionTable{indexed:cfg.IndexedSessions},
 		nextGen:  1,
 		scratch:  make([]byte, cfg.ScratchSize),
 		frameBuf: make([]byte, 0, protocolFrameCap(cfg)),
@@ -324,7 +326,7 @@ func (r *Reactor) resumeBudgetPaused() {
 	r.budgetPaused = r.budgetPaused[n:]
 	if len(r.budgetPaused)==0 {r.budgetPaused=nil}
 	for _, tok := range paused {
-		s, ok := r.sessions[tokenSlot(tok)]
+		s, ok := r.sessions.get(tokenSlot(tok))
 		if !ok || s.token != tok || s.closed || s.removed || !s.budgetPaused {
 			continue
 		}
@@ -368,7 +370,7 @@ func (r *Reactor) apply(c command) {
 		c.reply <- err
 	case cmdDrain:
 		n := 0
-		for _, s := range r.sessions {
+		for _, s := range r.sessions.each {
 			if s.draining {
 				continue
 			}
@@ -408,7 +410,7 @@ func (r *Reactor) dispatch(ev unix.EpollEvent) {
 		return
 	case tokenKindSession:
 		slot := tokenSlot(eventToken(ev))
-		s, ok := r.sessions[slot]
+		s, ok := r.sessions.get(slot)
 		if !ok || s.token != eventToken(ev) {
 			return // stale event from a previous registration
 		}
@@ -448,7 +450,7 @@ func (r *Reactor) dispatch(ev unix.EpollEvent) {
 }
 
 func (r *Reactor) shutdown() {
-	for _, s := range r.sessions {
+	for _, s := range r.sessions.each {
 		r.closeSession(s, "reactor shutdown")
 	}
 	unix.Close(r.wakeFD)
@@ -488,7 +490,7 @@ func (r *Reactor) processReadyUntil(budget int,deadline time.Time) {
 		r.ready[r.readyHead] = 0
 		r.readyHead++
 		slot := tokenSlot(tok)
-		s, ok := r.sessions[slot]
+		s, ok := r.sessions.get(slot)
 		if !ok || s.token != tok || s.closed || s.removed {
 			continue
 		}
@@ -682,7 +684,7 @@ func (r *Reactor) addSession(nc NewConn) error {
 		r.freeSlot(slot)
 		return err
 	}
-	r.sessions[slot] = s
+	r.sessions.put(slot,s)
 	r.active.Add(1)
 	r.stats.Counters.Accepted.Add(1)
 	r.stats.Counters.Active.Add(1)
@@ -766,8 +768,8 @@ func (r *Reactor) closeSession(s *Session, reason string) {
 	s.closed = true
 	s.budgetPaused = false
 	r.stats.Counters.CountClose(closeKind(reason))
-	if _, ok := r.sessions[s.slot]; ok {
-		delete(r.sessions, s.slot)
+	if current, ok := r.sessions.get(s.slot); ok && current==s {
+		r.sessions.remove(s.slot)
 		_ = unix.EpollCtl(r.epfd, unix.EPOLL_CTL_DEL, s.fd, nil)
 		r.active.Add(-1)
 		r.stats.Counters.Active.Add(-1)
@@ -907,7 +909,7 @@ func (r *Reactor) armTraffic() {
 	if r.trafficArmed { return }
 	r.trafficArmed = true
 	now := monoNow()
-	for _, s := range r.sessions {
+	for _, s := range r.sessions.each {
 		if !s.closed && !s.removed && !s.draining && s.State.Welcomed() && !s.State.PeerClosed() {
 			s.State.NextSendAt = now + timerPhase(s.SessionID, s.State.IntervalNanos)
 			r.updateTimer(s)

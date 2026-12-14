@@ -7,7 +7,7 @@ import (
 )
 
 func TestReadySlicePreservesUnprocessedTokens(t *testing.T){
-	r:=&Reactor{stats:&telemetry.Server{},sessions:make(map[uint32]*Session)}
+	r:=&Reactor{stats:&telemetry.Server{},sessions:sessionTable{}}
 	for i:=0;i<32;i++{r.ready=append(r.ready,makeToken(tokenKindSession,uint32(i),1))}
 	r.processReadyUntil(32,time.Now().Add(-time.Second))
 	if r.readyHead!=8 || r.computeTimeout()!=0 {t.Fatalf("lost pending work head=%d",r.readyHead)}

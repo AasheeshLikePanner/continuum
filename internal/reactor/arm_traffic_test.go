@@ -6,16 +6,16 @@ import (
 )
 
 func TestArmTrafficOnce(t *testing.T) {
-	r := &Reactor{sessions: make(map[uint32]*Session)}
+	r := &Reactor{sessions: sessionTable{}}
 	for i:=uint32(0);i<100;i++ {
 		s:= &Session{State:session.New(uint64(i+1),1000000000,128),timerIndex:-1}
 		s.State.SetFlag(session.FlagWelcomed,true)
-		r.sessions[i]=s
+		r.sessions.put(i,s)
 	}
-	r.sessions[0].State.SetFlag(session.FlagPeerClosed,true)
+	r.sessions.at(0).State.SetFlag(session.FlagPeerClosed,true)
 	r.armTraffic()
 	if len(r.timers)!=99 {t.Fatalf("timers=%d",len(r.timers))}
-	first:=r.sessions[1].State.NextSendAt
+	first:=r.sessions.at(1).State.NextSendAt
 	r.armTraffic()
-	if r.sessions[1].State.NextSendAt!=first || len(r.timers)!=99 {t.Fatal("arm changed an already running schedule")}
+	if r.sessions.at(1).State.NextSendAt!=first || len(r.timers)!=99 {t.Fatal("arm changed an already running schedule")}
 }

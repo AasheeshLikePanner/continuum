@@ -1144,10 +1144,12 @@ func (b *bench) evaluate(rep *report) {
 		}
 		add("upgrades inside measurement", fmt.Sprintf("=%d", b.cfg.upgrades), inWindow == b.cfg.upgrades, strconv.Itoa(inWindow))
 	}
-	if b.cfg.requireMillion {
+	if b.cfg.windowProgress {
 		add("end-to-end client DATA totals","server accepts every client DATA",final.Counters["client_frames"]==finalClientFrames,fmt.Sprintf("server=%d verifier=%d",final.Counters["client_frames"],finalClientFrames))
 		add("end-to-end server DATA totals","verifier receives every server DATA",final.Counters["server_frames"]==c["server_frames"],fmt.Sprintf("server=%d verifier=%d",final.Counters["server_frames"],c["server_frames"]))
 		add("complete migration metric history",fmt.Sprintf("=%d",b.cfg.upgrades),final.Counters["metrics_transfers"]==int64(b.cfg.upgrades),strconv.FormatInt(final.Counters["metrics_transfers"],10))
+	}
+	if b.cfg.requireMillion {
 		add("missed server schedule slots (whole run)","= 0",final.Counters["missed_schedules"]==0,strconv.FormatInt(final.Counters["missed_schedules"],10))
 	}
 	add("migration ambiguous", "= 0", final.Counters["migration_ambiguous"] == 0, strconv.FormatInt(final.Counters["migration_ambiguous"], 10))

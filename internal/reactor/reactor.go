@@ -43,6 +43,7 @@ type Config struct {
 	ScratchSize int
 	DeferTraffic bool // benchmark-only: arm after establishment
 	ShortRead bool // opt-in stream short-read optimization
+	DynamicWriteInterest bool // opt-in: EPOLLOUT only after EAGAIN
 }
 
 func (c *Config) defaults() {
@@ -163,6 +164,7 @@ type View struct {
 func New(cfg Config, stats *telemetry.Server) (*Reactor, error) {
 	cfg.defaults()
 	cfg.ShortRead = cfg.ShortRead || os.Getenv("CONTINUUM_SHORT_READ") == "1"
+	cfg.DynamicWriteInterest = cfg.DynamicWriteInterest || os.Getenv("CONTINUUM_DYNAMIC_OUT") == "1"
 	epfd, err := unix.EpollCreate1(unix.EPOLL_CLOEXEC)
 	if err != nil {
 		return nil, fmt.Errorf("reactor %d: epoll_create1: %w", cfg.ID, err)
@@ -596,6 +598,10 @@ func (r *Reactor) writeSession(s *Session) {
 		if err != nil {
 			if err == unix.EAGAIN || err == unix.EWOULDBLOCK {
 				s.writeBlocked = true
+				if err := r.watchWrite(s, true); err != nil {
+					r.closeSession(s, fmt.Sprintf("epoll write interest: %v", err))
+					return
+				}
 				break
 			}
 			if err == unix.EINTR {
@@ -608,6 +614,10 @@ func (r *Reactor) writeSession(s *Session) {
 	if len(s.State.Out) == 0 {
 		s.State.Out = nil
 		s.writeBlocked = false
+		if err := r.watchWrite(s, false); err != nil {
+			r.closeSession(s, fmt.Sprintf("epoll write interest: %v", err))
+			return
+		}
 		if s.readPaused && !s.budgetPaused {
 			s.readPaused = false
 			r.enqueueReady(s)
@@ -679,8 +689,22 @@ func (r *Reactor) allocSlot() (uint32, uint64, uint64, error) {
 func (r *Reactor) freeSlot(slot uint32) { r.freeSlots = append(r.freeSlots, slot) }
 
 func (r *Reactor) addEpoll(s *Session) error {
-	ev := tokenEvent(epollEvents, s.token)
+	events := uint32(epollEvents)
+	if r.cfg.DynamicWriteInterest { events &^= unix.EPOLLOUT }
+	ev := tokenEvent(events, s.token)
 	return unix.EpollCtl(r.epfd, unix.EPOLL_CTL_ADD, s.fd, &ev)
+}
+
+// Only actual kernel backpressure arms writable readiness. Queued user-space
+// output is independently runnable, including newly adopted output.
+func (r *Reactor) watchWrite(s *Session, on bool) error {
+	if !r.cfg.DynamicWriteInterest || s.writeWatched == on { return nil }
+	events := uint32(epollEvents)
+	if !on { events &^= unix.EPOLLOUT }
+	ev := tokenEvent(events, s.token)
+	if err := unix.EpollCtl(r.epfd, unix.EPOLL_CTL_MOD, s.fd, &ev); err != nil { return err }
+	s.writeWatched = on
+	return nil
 }
 
 // closeKind maps the internal close reason prefixes to a counted category. The

@@ -25,6 +25,8 @@ type epClient struct{
 	next int64
 	out,partial []byte
 	blocked,readQueued,writeQueued,endPending bool
+	writeWatched bool
+	token int32
 	dataRemaining int
 	dataStarted int64
 }
@@ -38,6 +40,7 @@ type epLoop struct{
 	queued int
 	pendingData int
 	shortRead bool
+	dynamicOut bool
 	scratch []byte
 	payload,frame,ackFrame []byte
 	ackPayload [32]byte
@@ -112,6 +115,15 @@ func(e *epClient)appendOut(b []byte)error{
 	e.out=append(e.out,b...);l.queued+=len(b)
 	return nil
 }
+func(e *epClient)watchWrite(on bool)error{
+	if !e.owner.dynamicOut || e.writeWatched==on{return nil}
+	events:=uint32(unix.EPOLLIN|unix.EPOLLOUT|unix.EPOLLRDHUP|unix.EPOLLET)
+	if !on{events &^= unix.EPOLLOUT}
+	ev:=unix.EpollEvent{Events:events,Fd:e.token}
+	if err:=unix.EpollCtl(e.owner.epfd,unix.EPOLL_CTL_MOD,e.fd,&ev);err!=nil{return err}
+	e.writeWatched=on
+	return nil
+}
 func(e *epClient)send(b []byte)error{
 	if e.fd<0{return errors.New("epoll verifier closed")}
 	if len(e.out)>0{return e.appendOut(b)}
@@ -119,7 +131,7 @@ func(e *epClient)send(b []byte)error{
 		n,err:=unix.Write(e.fd,b)
 		if n>0{e.written(n);b=b[n:]}
 		if err==unix.EINTR{continue}
-		if err==unix.EAGAIN{e.blocked=true;return e.appendOut(b)}
+		if err==unix.EAGAIN{e.blocked=true;if err:=e.watchWrite(true);err!=nil{return err};return e.appendOut(b)}
 		if err!=nil{return err}
 		if n==0{return errors.New("epoll write made no progress")}
 	}
@@ -131,12 +143,13 @@ func(e *epClient)flush()error{
 		n,err:=unix.Write(e.fd,e.out)
 		if n>0{e.written(n);e.out=e.out[n:];e.owner.queued-=n}
 		if err==unix.EINTR{continue}
-		if err==unix.EAGAIN{e.blocked=true;return nil}
+		if err==unix.EAGAIN{e.blocked=true;return e.watchWrite(true)}
 		if err!=nil{return err}
 		if n==0{return errors.New("epoll flush made no progress")}
 	}
 	if len(e.out)==0{
 		e.out=nil
+		if err:=e.watchWrite(false);err!=nil{return err}
 		if e.endPending{e.c.finish(nil,true)}
 	}else if !e.writeQueued{
 		e.writeQueued=true;e.owner.writeReady=append(e.owner.writeReady,e)
@@ -244,7 +257,7 @@ func(d *driver)runEpoll(clients []*client)(runErr error){
 	epfd,err:=unix.EpollCreate1(unix.EPOLL_CLOEXEC)
 	if err!=nil{d.finish(clients,d.closing,true);return err}
 	defer unix.Close(epfd)
-	l:=&epLoop{d:d,clients:clients,epfd:epfd,shortRead:os.Getenv("CONTINUUM_SHORT_READ")=="1",scratch:make([]byte,64<<10),payload:make([]byte,d.cfg.Payload),frame:make([]byte,0,cp.HeaderSize+d.cfg.Payload),ackFrame:make([]byte,0,cp.HeaderSize+32)}
+	l:=&epLoop{d:d,clients:clients,epfd:epfd,shortRead:os.Getenv("CONTINUUM_SHORT_READ")=="1",dynamicOut:os.Getenv("CONTINUUM_DYNAMIC_OUT")=="1",scratch:make([]byte,64<<10),payload:make([]byte,d.cfg.Payload),frame:make([]byte,0,cp.HeaderSize+d.cfg.Payload),ackFrame:make([]byte,0,cp.HeaderSize+32)}
 	defer func(){
 		for _,c:=range clients{
 			if c!=nil && c.ep!=nil && c.ep.fd>=0{
@@ -256,7 +269,10 @@ func(d *driver)runEpoll(clients []*client)(runErr error){
 		if c==nil || c.ep==nil{return errors.New("missing established epoll socket")}
 		e:=c.ep;e.owner=l
 		if !e.sameIdentity(){c.m.CookieChanges.Add(1);return errors.New("TCP identity changed during loadgen adoption")}
-		ev:=unix.EpollEvent{Events:unix.EPOLLIN|unix.EPOLLOUT|unix.EPOLLRDHUP|unix.EPOLLET,Fd:int32(i+1)}
+		e.token=int32(i+1)
+		events:=uint32(unix.EPOLLIN|unix.EPOLLOUT|unix.EPOLLRDHUP|unix.EPOLLET)
+		if l.dynamicOut{events &^= unix.EPOLLOUT}
+		ev:=unix.EpollEvent{Events:events,Fd:e.token}
 		if err:=unix.EpollCtl(epfd,unix.EPOLL_CTL_ADD,e.fd,&ev);err!=nil{return err}
 	}
 	var events [256]unix.EpollEvent

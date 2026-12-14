@@ -28,6 +28,7 @@ type Session struct {
 	readPaused bool
 	budgetPaused bool // stopped by the global queued-bytes budget
 	writeBlocked bool // only set after EAGAIN; cleared on EPOLLOUT
+	writeWatched bool // registration state local to this reactor
 	removed    bool
 	closed     bool
 	draining   bool
@@ -258,6 +259,10 @@ func (r *Reactor) sendFrame(s *Session, frame []byte) bool {
 		}
 		if err == unix.EAGAIN || err == unix.EWOULDBLOCK {
 			s.writeBlocked = true
+			if err := r.watchWrite(s, true); err != nil {
+				r.closeSession(s, fmt.Sprintf("epoll write interest: %v", err))
+				return false
+			}
 			return r.appendOut(s, frame)
 		}
 		r.closeSession(s, fmt.Sprintf("write frame: %v", err))
@@ -481,8 +486,7 @@ func (r *Reactor) install(batch []Adopted, bump bool) error {
 		if err == nil {
 			s.cookie = cookie
 		}
-		ev := tokenEvent(epollEvents, tok)
-		if err := unix.EpollCtl(r.epfd, unix.EPOLL_CTL_ADD, a.FD, &ev); err != nil {
+		if err := r.addEpoll(s); err != nil {
 			r.freeSlot(slot)
 			_ = closeFD(a.FD)
 			batch[i].FD = -1

@@ -53,6 +53,10 @@ func TestQueuedWriteAfterInitialWritableEdge(t *testing.T) {
 }
 
 func TestBlockedWriteResumesOnKernelEdge(t *testing.T) {
+	t.Run("permanent",func(t *testing.T){testBlockedWriteResumes(t,false)})
+	t.Run("demand",func(t *testing.T){testBlockedWriteResumes(t,true)})
+}
+func testBlockedWriteResumes(t *testing.T,dynamic bool) {
 	ln,err:=net.ListenTCP("tcp4",&net.TCPAddr{IP:net.IPv4(127,0,0,1)})
 	if err!=nil {t.Fatal(err)}
 	defer ln.Close()
@@ -70,7 +74,7 @@ func TestBlockedWriteResumesOnKernelEdge(t *testing.T) {
 	if err!=nil {t.Fatal(err)}
 	if err:=unix.SetNonblock(fd,true);err!=nil {unix.Close(fd);t.Fatal(err)}
 	if err:=unix.SetsockoptInt(fd,unix.SOL_SOCKET,unix.SO_SNDBUF,8192);err!=nil {unix.Close(fd);t.Fatal(err)}
-	r,err:=New(Config{},&telemetry.Server{})
+	r,err:=New(Config{DynamicWriteInterest:dynamic},&telemetry.Server{})
 	if err!=nil {unix.Close(fd);t.Fatal(err)}
 	defer r.shutdown()
 	if err:=r.addSession(NewConn{FD:fd,SessionID:1});err!=nil {unix.Close(fd);t.Fatal(err)}
@@ -94,6 +98,7 @@ func TestBlockedWriteResumesOnKernelEdge(t *testing.T) {
 	want:=bytes.Repeat([]byte{0x71},32768)
 	if !r.sendFrame(s,want) {t.Fatal("queue rejected")}
 	if len(s.State.Out)==0 || !s.writeBlocked {t.Fatal("expected blocked pending output")}
+	if dynamic && !s.writeWatched {t.Fatal("EAGAIN did not arm EPOLLOUT")}
 	pending:=len(s.State.Out)
 	r.writeSession(s)
 	if len(s.State.Out)!=pending {t.Fatal("blocked write retried without readiness")}
@@ -114,6 +119,7 @@ func TestBlockedWriteResumesOnKernelEdge(t *testing.T) {
 		r.processReady(16)
 	}
 	if len(s.State.Out)!=0 {t.Fatal("output stranded")}
+	if dynamic && s.writeWatched {t.Fatal("EPOLLOUT not removed after drain")}
 	select {
 	case err:=<-result: if err!=nil {t.Fatal(err)}
 	case <-time.After(4*time.Second): t.Fatal("peer did not receive data")

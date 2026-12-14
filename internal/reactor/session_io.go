@@ -164,6 +164,12 @@ func (r *Reactor) handleFrame(s *Session, h protocol.Header, payload []byte) err
 		if ack.Sequence >= s.State.NextOut {
 			return fmt.Errorf("%w: ack %d >= next %d", protocol.ErrBadSequence, ack.Sequence, s.State.NextOut)
 		}
+		// Only the digest for the latest originated DATA is retained. A
+		// matching cumulative ACK proves that entire outbound prefix.
+		if ack.Sequence==s.State.NextOut-1 {
+			if ack.Digest!=s.State.OutDigest{return protocol.ErrDigest}
+			s.State.SetFlag(session.FlagFinalAckVerified,true)
+		}
 		if ack.Sequence > s.State.LastAckedOut {
 			s.State.LastAckedOut = ack.Sequence
 		}
@@ -218,6 +224,7 @@ func (r *Reactor) generateData(s *Session, now int64) {
 	}
 	s.State.OutDigest = digest
 	s.State.NextOut++
+	s.State.SetFlag(session.FlagFinalAckVerified,false)
 	r.addServerFrames(1)
 
 	r.advanceDataSlot(s, now, true)
@@ -379,7 +386,13 @@ func (r *Reactor) maybeFinalize(s *Session) {
 		}
 		s.endHalfClosed=true
 	}
-	if s.State.PeerClosed(){r.closeSession(s,"drained")}
+	if s.State.PeerClosed(){
+		if s.State.NextOut>0 && s.State.Flags&session.FlagFinalAckVerified==0 {
+			r.protocolClose(s,fmt.Errorf("protocol: peer FIN without final cumulative ACK"))
+			return
+		}
+		r.closeSession(s,"drained")
+	}
 }
 
 func (r *Reactor) peerEOF(s *Session) {

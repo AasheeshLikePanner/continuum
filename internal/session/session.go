@@ -39,6 +39,7 @@ const (
 	FlagDrain                        // server stream is being finalized
 	FlagPendingAck                   // received client data not yet acknowledged
 	FlagWelcomed                     // WELCOME has been emitted at least once
+	FlagFinalAckVerified             // latest outbound DATA cumulatively acknowledged with matching digest
 )
 
 // State is the complete migratable state of one connection. Sequence numbers
@@ -186,6 +187,7 @@ func Decode(b []byte, maxPartial, maxOut int, expectProtocol uint16) (State, err
 	if s.LastAckedOut > s.NextOut {
 		return s, ErrSnapshotState
 	}
+	if s.Flags&FlagFinalAckVerified!=0 && (s.NextOut==0 || s.LastAckedOut!=s.NextOut-1) {return s,ErrSnapshotState}
 	off := 116
 	if partialLen > 0 {
 		s.Partial = append([]byte(nil), b[off:off+partialLen]...)

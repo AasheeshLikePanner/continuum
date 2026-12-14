@@ -35,6 +35,11 @@ func (s *Server) startAdmin(retry bool) error {
 			mux.HandleFunc("/stats", s.handleStats)
 			mux.HandleFunc("/upgrade", s.handleUpgrade)
 			mux.HandleFunc("/drain", s.handleDrain)
+			mux.HandleFunc("/arm-traffic", func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodPost { http.Error(w,"POST required",http.StatusMethodNotAllowed); return }
+				if err := s.armTraffic(); err != nil { http.Error(w,err.Error(),http.StatusConflict); return }
+				w.WriteHeader(http.StatusOK)
+			})
 			mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
 				_, _ = w.Write([]byte(`{"ok":true}`))

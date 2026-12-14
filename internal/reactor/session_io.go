@@ -111,10 +111,12 @@ func (r *Reactor) handleFrame(s *Session, h protocol.Header, payload []byte) err
 		if !r.sendWelcome(s) {
 			return fmt.Errorf("protocol: welcome write failed")
 		}
-		now := monoNow()
-		phase := timerPhase(s.SessionID, s.State.IntervalNanos)
-		s.State.NextSendAt = now + phase
-		r.timers.update(s)
+		if r.trafficArmed {
+			now := monoNow()
+			phase := timerPhase(s.SessionID, s.State.IntervalNanos)
+			s.State.NextSendAt = now + phase
+			r.timers.update(s)
+		}
 		return nil
 
 	case protocol.TypeData:

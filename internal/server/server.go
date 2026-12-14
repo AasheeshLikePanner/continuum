@@ -94,6 +94,7 @@ type Server struct {
 
 	upgradeMu sync.Mutex
 	upgradeActive atomic.Bool
+	trafficArmed atomic.Bool
 	draining atomic.Bool
 	degraded atomic.Bool
 	done     chan struct{}
@@ -105,6 +106,7 @@ func Run(ctx context.Context, cfg Config) error {
 	cfg.defaults()
 	s := &Server{cfg: cfg, done: make(chan struct{}, 1), incarnation: 1}
 	s.lastErr.Store("")
+	s.trafficArmed.Store(cfg.Role == "join" || os.Getenv("CONTINUUM_DEFER_TRAFFIC") != "1")
 	if cfg.Role == "join" {
 		return s.runJoin(ctx)
 	}
@@ -164,6 +166,7 @@ func (s *Server) makeReactors(incarnation uint32) error {
 			MaxOut:          s.cfg.MaxOut,
 			OutHigh:         s.cfg.OutHigh,
 			GlobalQueuedMax: s.cfg.GlobalQueued,
+			DeferTraffic: !s.trafficArmed.Load(),
 		}
 		r, err := reactor.New(rc, s.stats)
 		if err != nil {
@@ -341,6 +344,7 @@ func controlPath() string {
 }
 
 func (s *Server) requestUpgrade() (bool, error) {
+	if !s.trafficArmed.Load() { return false, errors.New("traffic not armed") }
 	if s.degraded.Load() {
 		return false, errors.New("process is in a degraded post-failure state")
 	}
@@ -558,4 +562,16 @@ func closeFD(fd int) error {
 		return nil
 	}
 	return unix.Close(fd)
+}
+
+func (s *Server) armTraffic() error {
+	s.upgradeMu.Lock()
+	defer s.upgradeMu.Unlock()
+	if s.trafficArmed.Load() { return nil }
+	if s.draining.Load() || s.degraded.Load() { return errors.New("cannot arm drained or degraded owner") }
+	for _, r := range s.reactors {
+		if err := r.ArmTraffic(); err != nil { return err }
+	}
+	s.trafficArmed.Store(true)
+	return nil
 }

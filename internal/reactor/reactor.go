@@ -40,6 +40,7 @@ type Config struct {
 	WriteBudget int
 	MaxFrames   int
 	ScratchSize int
+	DeferTraffic bool // benchmark-only: arm after establishment
 }
 
 func (c *Config) defaults() {
@@ -107,6 +108,7 @@ type Reactor struct {
 	scratch  []byte
 	frameBuf []byte
 
+	trafficArmed bool // reactor-owned
 	active atomic.Int64
 }
 
@@ -121,6 +123,7 @@ const (
 	cmdStop
 	cmdBarrier
 	cmdView
+	cmdArmTraffic
 )
 
 type command struct {
@@ -174,6 +177,7 @@ func New(cfg Config, stats *telemetry.Server) (*Reactor, error) {
 	}
 	r := &Reactor{
 		cfg:      cfg,
+		trafficArmed: !cfg.DeferTraffic,
 		epfd:     epfd,
 		wakeFD:   wakeFD,
 		stats:    stats,
@@ -348,6 +352,9 @@ func (r *Reactor) apply(c command) {
 		r.wake()
 	case cmdBarrier:
 		c.reply <- r.active.Load()
+	case cmdArmTraffic:
+		r.armTraffic()
+		close(c.reply)
 	case cmdView:
 		c.reply <- View{ID: r.cfg.ID, Active: r.active.Load(), Ready: len(r.ready) - r.readyHead, Timers: len(r.timers)}
 	}
@@ -828,4 +835,31 @@ func monoNow() int64 {
 		return time.Now().UnixNano()
 	}
 	return ts.Nano()
+}
+
+func (r *Reactor) armTraffic() {
+	if r.trafficArmed { return }
+	r.trafficArmed = true
+	now := monoNow()
+	for _, s := range r.sessions {
+		if !s.closed && !s.removed && !s.draining && s.State.Welcomed() && !s.State.PeerClosed() {
+			s.State.NextSendAt = now + timerPhase(s.SessionID, s.State.IntervalNanos)
+			r.timers.update(s)
+		}
+	}
+}
+
+// ArmTraffic executes on the owning reactor; no external goroutine touches
+// its timer heap. Idempotent and only used before an upgrade can begin.
+func (r *Reactor) ArmTraffic() error {
+	reply := make(chan any, 1)
+	select {
+	case r.cmds <- command{kind:cmdArmTraffic,reply:reply}:
+	case <-r.done: return errors.New("reactor stopped before arm")
+	}
+	r.wake()
+	select {
+	case <-reply: return nil
+	case <-r.done: return errors.New("reactor stopped during arm")
+	}
 }

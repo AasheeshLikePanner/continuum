@@ -163,6 +163,7 @@ type bench struct {
 		reactors     int
 		interval     time.Duration
 		requestTO    time.Duration
+		deferTraffic bool
 	}
 
 	outDir string
@@ -203,6 +204,7 @@ func main() {
 	flag.IntVar(&b.cfg.reactors, "reactors", 4, "server epoll reactors")
 	flag.DurationVar(&b.cfg.interval, "interval", time.Second, "server DATA interval per connection")
 	flag.DurationVar(&b.cfg.requestTO, "request-timeout", 5*time.Second, "admin HTTP timeout")
+	flag.BoolVar(&b.cfg.deferTraffic, "defer-traffic", false, "arm both traffic directions after every connection is established")
 	flag.Parse()
 
 	b.outDir = b.cfg.outDir
@@ -280,6 +282,13 @@ func (b *bench) run() error {
 		time.Sleep(time.Second)
 	}
 	fmt.Printf("bench: established %d connections; warmup %s\n", b.cfg.conns, b.cfg.warmup)
+	if b.cfg.deferTraffic {
+		if err := postEmpty(b.serverURL+"/arm-traffic", 15*time.Second); err != nil { return fmt.Errorf("arm server: %w",err) }
+		for _, u := range b.lgURLs {
+			if err := postEmpty(u+"/arm-traffic", 15*time.Second); err != nil { return fmt.Errorf("arm loadgen: %w",err) }
+		}
+		fmt.Println("bench: both directions armed")
+	}
 	time.Sleep(b.cfg.warmup)
 
 	initial, err := b.ping()
@@ -493,6 +502,7 @@ func (b *bench) startServer() error {
 	if err != nil {
 		return err
 	}
+	if b.cfg.deferTraffic { cmd.Env = append(os.Environ(), "CONTINUUM_DEFER_TRAFFIC=1") }
 	cmd.Stdout = b.serverLog
 	cmd.Stderr = b.serverLog
 	if err := cmd.Start(); err != nil {
@@ -537,6 +547,7 @@ func (b *bench) startLoadgen() error {
 		if err != nil {
 			return err
 		}
+		if b.cfg.deferTraffic { cmd.Env = append(os.Environ(), "CONTINUUM_DEFER_TRAFFIC=1") }
 		cmd.Stdout = b.loadgenLogs[i]
 		cmd.Stderr = b.loadgenLogs[i]
 		if err := cmd.Start(); err != nil {
@@ -787,7 +798,7 @@ func (b *bench) buildReport(started, measureStart time.Time, elapsed time.Durati
 			"reactors": b.cfg.reactors, "interval": b.cfg.interval.String(),
 			"server_cpus": b.cfg.serverCPUs, "loadgen_cpus": b.cfg.loadgenCPUs,
 			"loadgen_shards": b.cfg.shards,
-			"measure_start": measureStart,
+			"measure_start": measureStart, "defer_traffic": b.cfg.deferTraffic,
 		},
 		StartedAt: started, EndedAt: time.Now(), ServerBin: b.cfg.serverBin, LoadgenBin: b.cfg.loadgenBin,
 		FinalServer: finalServer, FinalLoad: finalLoad,

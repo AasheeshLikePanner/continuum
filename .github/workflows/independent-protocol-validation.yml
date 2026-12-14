@@ -73,7 +73,7 @@ jobs:
           trap 'kill "$monitor" 2>/dev/null || true' EXIT
           set +e
           /usr/bin/time -v -o "$out/time.txt" timeout --kill-after=5s 180s "$bin/bench" \
-            -conns 100000 -rate 1 -payload 128 -duration 45s -warmup 5s \
+            -conns 100000 -rate 1 -payload 128 -duration 45s -warmup 5s -defer-traffic \
             -upgrades 3 -connect-rate 2000 -reactors 4 -loadgen-shards 4 \
             -server-bin "$bin/continuum" -loadgen-bin "$bin/loadgen" \
             -out "$out" -tag candidate 2>&1 | tee "$out/console.log"

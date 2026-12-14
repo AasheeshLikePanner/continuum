@@ -195,6 +195,7 @@ type client struct {
 	idx int
 	m   *Metrics
 	cfg *Config
+	startTraffic <-chan struct{}
 
 	conn    net.Conn
 	session uint64
@@ -245,6 +246,9 @@ func Run(cfg Config) error {
 	cfg.defaults()
 	m := newMetrics()
 	stopSend := make(chan struct{})
+	startTraffic := make(chan struct{})
+	var armOnce sync.Once
+	if os.Getenv("CONTINUUM_DEFER_TRAFFIC") != "1" { armOnce.Do(func(){close(startTraffic)}) }
 	var stopOnce sync.Once
 	var closing atomic.Bool
 	var stopRequested atomic.Bool
@@ -252,6 +256,7 @@ func Run(cfg Config) error {
 
 	driver := &driver{
 		cfg: cfg, m: m,
+		startTraffic: startTraffic,
 		stopSend: stopSend,
 		stopOnce: &stopOnce,
 		closing: &closing,
@@ -273,6 +278,12 @@ func Run(cfg Config) error {
 			m.ConnectFailed.Load()+m.HandshakeFail.Load()+m.ReadErrors.Load()+m.WriteErrors.Load())
 	})
 	mux.HandleFunc("/stop-sending", driver.handleStopSending)
+	mux.HandleFunc("/arm-traffic",func(w http.ResponseWriter,r *http.Request){
+		if r.Method != http.MethodPost { http.Error(w,"POST required",http.StatusMethodNotAllowed); return }
+		if m.Established.Load() != int64(cfg.Conns) { http.Error(w,"not established",http.StatusConflict); return }
+		armOnce.Do(func(){close(startTraffic)})
+		w.WriteHeader(http.StatusOK)
+	})
 	mux.HandleFunc("/abort", driver.handleAbort)
 	mux.HandleFunc("/window/start", driver.handleWindowStart)
 	mux.HandleFunc("/window/stop", driver.handleWindowStop)
@@ -410,6 +421,7 @@ type driver struct {
 	m    *Metrics
 	wmu  sync.Mutex
 	lastWindow *telemetry.HistogramView
+	startTraffic <-chan struct{}
 	stopSend chan struct{}
 	stopOnce *sync.Once
 	closing *atomic.Bool
@@ -482,6 +494,7 @@ func parseSourceIPs(in []string) []net.IP {
 func (d *driver) connectOne(idx int) *client {
 	c := &client{
 		idx: idx, m: d.m, cfg: &d.cfg,
+		startTraffic: d.startTraffic,
 		done:       make(chan struct{}),
 		writerDone: make(chan struct{}),
 		stopSend:   d.stopSend,
@@ -649,6 +662,13 @@ func (c *client) writeFrame(frame []byte) error {
 
 func (c *client) writeLoop() {
 	defer close(c.writerDone)
+	if c.startTraffic != nil {
+		select {
+		case <-c.startTraffic:
+		case <-c.stopSend: return
+		case <-c.done: return
+		}
+	}
 	interval := c.interval
 	// Use an independently mixed phase so consecutive IDs do not create
 	// synchronized send bursts. Preserve the original slot on lateness.

@@ -184,6 +184,7 @@ type bench struct {
 	upgrades []upgradeRecord
 	upgradeRunning atomic.Bool
 	drainError string
+	sourceIPs [][]string
 }
 
 func main() {
@@ -534,6 +535,10 @@ func (b *bench) startServer() error {
 
 func (b *bench) startLoadgen() error {
 	conns := splitConns(b.cfg.conns, b.cfg.shards)
+	plan,err:=loopbackSourcePlan(b.cfg.listen,conns)
+	if err!=nil{return err}
+	b.sourceIPs=plan
+	fmt.Printf("bench: disjoint source IP plan: %v\n",plan)
 	for i := 0; i < b.cfg.shards; i++ {
 		addr, err := shardAddr(b.cfg.lgAdmin, i)
 		if err != nil {
@@ -553,7 +558,7 @@ func (b *bench) startLoadgen() error {
 			"--addr", b.cfg.listen,
 			"--admin", addr,
 			"--server-admin", b.serverURL,
-			"--source-ips", "127.0.0.2,127.0.0.3,127.0.0.4,127.0.0.5,127.0.0.6,127.0.0.7,127.0.0.8,127.0.0.9",
+			"--source-ips", strings.Join(plan[i],","),
 			"--json", jsonPath,
 		}
 		cmd, err := commandWithCPUs(b.cfg.loadgenCPUs, b.cfg.loadgenBin, args...)
@@ -847,6 +852,7 @@ func (b *bench) buildReport(started, measureStart time.Time, elapsed time.Durati
 			"reactors": b.cfg.reactors, "interval": b.cfg.interval.String(),
 			"server_cpus": b.cfg.serverCPUs, "loadgen_cpus": b.cfg.loadgenCPUs,
 			"server_procs": b.cfg.serverProcs, "loadgen_procs": b.cfg.loadgenProcs,
+			"source_ips_by_shard":b.sourceIPs,
 			"loadgen_shards": b.cfg.shards,
 			"measure_start": measureStart, "defer_traffic": b.cfg.deferTraffic, "loadgen_epoll": b.cfg.loadgenEpoll,
 		},
@@ -1030,6 +1036,9 @@ func (b *bench) evaluate(rep *report) {
 	add("established connections", fmt.Sprintf("=%d", b.cfg.conns), rep.FinalLoad.Established == int64(b.cfg.conns), strconv.FormatInt(rep.FinalLoad.Established, 10))
 	add("verification violations", "= 0", rep.FinalLoad.Violations == 0, strconv.FormatInt(rep.FinalLoad.Violations, 10))
 	add("clean END frames", fmt.Sprintf("=%d", b.cfg.conns), rep.FinalLoad.CleanEnds == int64(b.cfg.conns), strconv.FormatInt(rep.FinalLoad.CleanEnds, 10))
+	progress:=rep.FinalLoad.Progress
+	add("per-connection bidirectional progress","every original connection sends and receives",progress.Count==int64(b.cfg.conns)&&progress.MinSent>0&&progress.MinReceived>0,fmt.Sprintf("count=%d min_sent=%d min_received=%d",progress.Count,progress.MinSent,progress.MinReceived))
+	add("per-connection migration markers",fmt.Sprintf("exactly %d per connection",b.cfg.upgrades),progress.Count==int64(b.cfg.conns)&&progress.MinMigrations==int64(b.cfg.upgrades)&&progress.MaxMigrations==int64(b.cfg.upgrades),fmt.Sprintf("min=%d max=%d",progress.MinMigrations,progress.MaxMigrations))
 	add("reconnects", "= 0", c["reconnects"] == 0, strconv.FormatInt(c["reconnects"], 10))
 	add("resets", "= 0", c["resets"] == 0, strconv.FormatInt(c["resets"], 10))
 	add("cookie changes", "= 0", c["cookie_changes"] == 0, strconv.FormatInt(c["cookie_changes"], 10))
@@ -1114,6 +1123,7 @@ func mergeLoadgenResults(parts []loadgen.Result) (loadgen.Result, error) {
 	out.Errors = nil
 	out.Violations, out.CleanEnds, out.Established, out.AckPending = 0, 0, 0, 0
 	out.StopRequested = true
+	out.Progress=loadgen.ConnectionProgress{}
 	for _, p := range parts {
 		for k, v := range p.Counters {
 			out.Counters[k] += v
@@ -1133,6 +1143,7 @@ func mergeLoadgenResults(parts []loadgen.Result) (loadgen.Result, error) {
 		out.CleanEnds += p.CleanEnds
 		out.Established += p.Established
 		out.AckPending += p.AckPending
+		out.Progress.Merge(p.Progress)
 		out.StopRequested = out.StopRequested && p.StopRequested
 	}
 	var err error

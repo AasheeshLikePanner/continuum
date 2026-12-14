@@ -1104,6 +1104,7 @@ type Result struct {
 	Errors     []string                 `json:"errors"`
 	Violations int64                    `json:"violations"`
 	CleanEnds  int64                    `json:"clean_ends"`
+	Progress ConnectionProgress `json:"connection_progress"`
 	Established int64                   `json:"established"`
 	StopRequested bool                  `json:"stop_requested"`
 	AckPending int64                    `json:"ack_pending"`
@@ -1203,6 +1204,7 @@ func (d *driver) result(clients []*client, note string) Result {
 		Builds: builds, PIDs: pids, Errors: errs,
 		Violations: violations,
 		CleanEnds: m.CleanEnds.Load(),
+		Progress: summarizeConnections(clients),
 		Established: m.Established.Load(),
 		StopRequested: d.stopRequested.Load(),
 		AckPending: m.ClientSent.Load() - m.ClientFramesAcked.Load(),

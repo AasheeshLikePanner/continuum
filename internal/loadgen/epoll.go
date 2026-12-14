@@ -297,6 +297,7 @@ func(d *driver)runEpoll(clients []*client)(runErr error){
 		if err:=unix.EpollCtl(epfd,unix.EPOLL_CTL_ADD,e.fd,&ev);err!=nil{return err}
 	}
 	var events [256]unix.EpollEvent
+	eventHead,eventEnd:=0,0
 	var armed,stopping,ready bool
 	var stopDeadline,endDeadline time.Time
 	for d.m.Finished.Load()<int64(len(clients)){
@@ -331,22 +332,27 @@ func(d *driver)runEpoll(clients []*client)(runErr error){
 				if e.fd>=0{e.generate(now)}else{heap.Remove(&l.timers,0)}
 			}
 		}
-		n:=min(len(l.readReady),128)
-		for _,e:=range l.readReady[:n]{e.readQueued=false;l.service(e,true,false,false)}
-		l.readReady=l.readReady[n:]
-		n=min(len(l.writeReady),128)
-		for _,e:=range l.writeReady[:n]{e.writeQueued=false;l.service(e,false,true,false)}
-		l.writeReady=l.writeReady[n:]
-		timeout:=5
-		if len(l.readReady)>0 || len(l.writeReady)>0{timeout=0}
-		if !stopping && len(l.timers)>0{
-			delta:=l.timers[0].next-monoNow()
-			if delta<=0{timeout=0}else{timeout=min(timeout,int((delta+999999)/1000000))}
+		// Bound each phase independently; pending work is not discarded.
+		// A large ready burst cannot monopolize all subsequent timer slots.
+		l.serviceQueue(true)
+		l.serviceQueue(false)
+		if eventHead==eventEnd{
+			timeout:=5
+			if len(l.readReady)>0 || len(l.writeReady)>0{timeout=0}
+			if !stopping && len(l.timers)>0{
+				delta:=l.timers[0].next-monoNow()
+				if delta<=0{timeout=0}else{timeout=min(timeout,int((delta+999999)/1000000))}
+			}
+			n,err:=unix.EpollWait(epfd,events[:],timeout)
+			if err==unix.EINTR{continue}
+			if err!=nil{return err}
+			eventHead,eventEnd=0,n
 		}
-		n,err=unix.EpollWait(epfd,events[:],timeout)
-		if err==unix.EINTR{continue}
-		if err!=nil{return err}
-		for _,ev:=range events[:n]{
+		limit:=time.Now().Add(time.Millisecond)
+		for n:=0;eventHead<eventEnd && n<128;n++{
+			if n>0 && n%8==0 && !time.Now().Before(limit){break}
+			ev:=events[eventHead]
+			eventHead++
 			i:=int(ev.Fd)-1
 			if i<0 || i>=len(clients){return fmt.Errorf("invalid epoll client token %d",i)}
 			e:=clients[i].ep
@@ -357,4 +363,22 @@ func(d *driver)runEpoll(clients []*client)(runErr error){
 	}
 	if !ready{return errors.New("all sockets ended before coordinated drain")}
 	return nil
+}
+
+// Slice queues by count AND elapsed time. Remove an entry before service;
+// service may append the same client to the tail if it exhausts its budget.
+func(l *epLoop)serviceQueue(read bool){
+	queue:=&l.writeReady
+	if read{queue=&l.readReady}
+	limit:=time.Now().Add(time.Millisecond)
+	initial:=min(len(*queue),128)
+	for n:=0;n<initial;n++{
+		if n>0 && n%8==0 && !time.Now().Before(limit){break}
+		e:=(*queue)[0]
+		(*queue)[0]=nil
+		*queue=(*queue)[1:]
+		if read{e.readQueued=false}else{e.writeQueued=false}
+		l.service(e,read,!read,false)
+	}
+	if len(*queue)==0{*queue=nil}
 }

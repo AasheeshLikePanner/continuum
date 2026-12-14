@@ -303,9 +303,7 @@ func (b *bench) run() error {
 	fmt.Printf("bench: established %d connections; warmup %s\n", b.cfg.conns, b.cfg.warmup)
 	if b.cfg.deferTraffic {
 		if err := postEmpty(b.serverURL+"/arm-traffic", 15*time.Second); err != nil { return fmt.Errorf("arm server: %w",err) }
-		for _, u := range b.lgURLs {
-			if err := postEmpty(u+"/arm-traffic", 15*time.Second); err != nil { return fmt.Errorf("arm loadgen: %w",err) }
-		}
+		if err:=b.postShards("/arm-traffic",15*time.Second);err!=nil{return fmt.Errorf("arm loadgen: %w",err)}
 		fmt.Println("bench: both directions armed")
 	}
 	time.Sleep(b.cfg.warmup)
@@ -670,23 +668,42 @@ func (b *bench) stats() (serverStats, error) {
 	return st, err
 }
 
+// All shards are sampled concurrently. One slow verifier cannot multiply
+// the controller timeout by the number of hosts, and sample skew is bounded
+// by one request deadline rather than N sequential deadlines.
 func (b *bench) ping() (pong, error) {
-	var total pong
-	for i, u := range b.lgURLs {
-		var p pong
-		if err := getJSON(u+"/ping", &p, b.cfg.requestTO); err != nil {
-			return total, err
-		}
-		if len(b.remote)>0 && p.Build != b.remoteBuilds[i] { return total,fmt.Errorf("shard %d identity mismatch",i) }
-		total.Established += p.Established
-		total.Sent += p.Sent
-		total.Acked += p.Acked
-		total.Received += p.Received
-		total.Finished += p.Finished
-		total.Clean += p.Clean
-		total.Violations += p.Violations
+	type reply struct{p pong;err error}
+	results:=make(chan reply,len(b.lgURLs))
+	for i,u:=range b.lgURLs{
+		go func(i int,u string){
+			var p pong
+			err:=getJSON(u+"/ping",&p,b.cfg.requestTO)
+			if err==nil && len(b.remote)>0 && p.Build!=b.remoteBuilds[i]{err=fmt.Errorf("shard %d identity mismatch",i)}
+			results<-reply{p,err}
+		}(i,u)
 	}
-	return total, nil
+	var total pong
+	var first error
+	for range b.lgURLs{
+		r:=<-results
+		if r.err!=nil{if first==nil{first=r.err};continue}
+		p:=r.p
+		total.Established+=p.Established
+		total.Sent+=p.Sent
+		total.Acked+=p.Acked
+		total.Received+=p.Received
+		total.Finished+=p.Finished
+		total.Clean+=p.Clean
+		total.Violations+=p.Violations
+	}
+	return total,first
+}
+func(b *bench)postShards(path string,limit time.Duration)error{
+	errs:=make(chan error,len(b.lgURLs))
+	for _,u:=range b.lgURLs{go func(u string){errs<-postEmpty(u+path,limit)}(u)}
+	var first error
+	for range b.lgURLs{if err:=<-errs;err!=nil&&first==nil{first=err}}
+	return first
 }
 
 func (b *bench) doUpgrade() {

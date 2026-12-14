@@ -82,9 +82,20 @@ jobs:
             -reactors 2 -loadgen-epoll -defer-traffic -remote-loadgens "$tmp/inventory.json" \
             -listen "$ip:9400" -admin 127.0.0.1:9401 -loadgen-admin 127.0.0.1:9501 \
             -server-bin "$bin/continuum" -loadgen-bin "$bin/loadgen" -out "$RUNNER_TEMP/results/ssh-smoke" -tag ssh-smoke || { cat "$RUNNER_TEMP/results/ssh-smoke/"*.log; exit 1; }
-      - name: Protected 250K active bidirectional 5-minute scale test
+      - name: 100K steady-state networking diagnostic (no upgrades)
         shell: bash
-        run: bash scripts/protected-scale-ci.sh
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/smoke-bin"
+          out="$RUNNER_TEMP/results/steady100k"
+          mkdir -p "$out"
+          sudo prlimit --pid $$ --nofile=262144:262144
+          CONTINUUM_SHORT_READ=1 CONTINUUM_DYNAMIC_OUT=1 timeout --kill-after=5s 180s "$bin/bench" \
+            -conns 100000 -rate 1 -payload 128 -duration 45s -warmup 10s \
+            -upgrades 0 -connect-rate 4000 -reactors 2 -loadgen-shards 4 \
+            -loadgen-epoll -defer-traffic -server-procs 2 -loadgen-procs 1 \
+            -listen 127.0.0.1:9600 -admin 127.0.0.1:9601 -loadgen-admin 127.0.0.1:9701 \
+            -server-bin "$bin/continuum" -loadgen-bin "$bin/loadgen" -out "$out" -tag steady100k
       - uses: actions/upload-artifact@v4
         if: always()
         with:

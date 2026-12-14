@@ -6,6 +6,7 @@ package telemetry
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"math"
 	"os"
 	"runtime"
@@ -409,6 +410,14 @@ type Server struct {
 func (s *Server) SetMigration(v MigrationView) { s.Migration.Store(v) }
 
 func (s *Server) Snapshot() Snapshot {
+	out:=s.FastSnapshot()
+	out.Reactors=s.reactorViews()
+	return out
+}
+
+// FastSnapshot retains measured resource and correctness counters without
+// synchronously scheduling a command on every data reactor.
+func (s *Server) FastSnapshot() Snapshot {
 	rt := readRuntime()
 	return Snapshot{
 		Owner:     s.Owner,
@@ -417,7 +426,6 @@ func (s *Server) Snapshot() Snapshot {
 		Batch:     s.Batch.Snapshot(),
 		Runtime:   rt,
 		KernelTCP: readSockstat(),
-		Reactors:  s.reactorViews(),
 		Migration: s.migrationView(),
 		Config:    s.Config,
 		Now:       time.Now().UTC().Format(time.RFC3339Nano),
@@ -452,11 +460,7 @@ func readRuntime() Runtime {
 	r.GCCount = rt.NumGC
 	r.GCPauseTotal = rt.PauseTotalNs
 	r.SchedP50Ns, r.SchedP99Ns, r.SchedP999Ns, r.SchedMaxNs, r.SchedSamples = schedLatency()
-	if f, err := os.Open("/proc/self/fd"); err == nil {
-		names, _ := f.Readdirnames(-1)
-		r.FDs = len(names)
-		f.Close()
-	}
+	r.FDs = openFDCount()
 	return r
 }
 
@@ -563,4 +567,28 @@ func readSockstat() SockStat {
 func (s *Server) Marshal() []byte {
 	b, _ := json.Marshal(s.Snapshot())
 	return b
+}
+
+// Linux procfs reports the open descriptor count as directory st_size on
+// newer kernels. Older kernels report zero, so enumerate in bounded chunks
+// instead of allocating a name for every descriptor at once. Neither path
+// substitutes session counts for real descriptor counts.
+func openFDCount() int {
+	if fi,err:=os.Stat("/proc/self/fd");err==nil && fi.Size()>0{
+		return int(fi.Size())
+	}
+	f,err:=os.Open("/proc/self/fd")
+	if err!=nil{return -1}
+	defer f.Close()
+	total:=0
+	for{
+		names,err:=f.Readdirnames(256)
+		total+=len(names)
+		if err!=nil{
+			if err!=io.EOF{return -1}
+			break
+		}
+	}
+	// Enumeration includes its own temporary descriptor.
+	return max(0,total-1)
 }

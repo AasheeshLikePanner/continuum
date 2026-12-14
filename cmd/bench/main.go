@@ -664,7 +664,7 @@ func (b *bench) serverPID() int {
 
 func (b *bench) stats() (serverStats, error) {
 	var st serverStats
-	err := getJSON(b.serverURL+"/stats", &st, b.cfg.requestTO)
+	err := getJSON(b.serverURL+"/stats?detail=0", &st, b.cfg.requestTO)
 	return st, err
 }
 
@@ -706,13 +706,18 @@ func(b *bench)postShards(path string,limit time.Duration)error{
 	return first
 }
 
+func(b *bench)owner() (serverStats,error){
+	var st serverStats
+	err:=getJSON(b.serverURL+"/owner",&st,b.cfg.requestTO)
+	return st,err
+}
 func (b *bench) doUpgrade() {
 	rec := upgradeRecord{}
 	b.mu.Lock()
 	rec.Index = len(b.upgrades) + 1
 	b.mu.Unlock()
 
-	before, err := b.stats()
+	before, err := b.owner()
 	if err != nil {
 		rec.Error = "pre-upgrade stats: " + err.Error()
 		b.appendUpgrade(rec)
@@ -730,8 +735,8 @@ func (b *bench) doUpgrade() {
 	}
 	deadline := time.Now().Add(90 * time.Second)
 	for time.Now().Before(deadline) {
-		st, err := b.stats()
-		if err == nil && st.Owner.PID != rec.FromPID {
+		st, err := b.owner()
+		if err == nil && st.Owner.PID != rec.FromPID && st.Owner.PID>0 && !st.UpgradeActive && !st.Degraded {
 			rec.ToPID = st.Owner.PID
 			rec.CompletedAt = time.Now()
 			rec.ObservedMs = float64(rec.CompletedAt.Sub(rec.RequestedAt).Microseconds()) / 1000
@@ -746,15 +751,12 @@ func (b *bench) doUpgrade() {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	final, _ := b.stats()
+	final, _ := b.owner()
 	rec.CompletedAt = time.Now()
 	rec.WindowEnd = rec.CompletedAt.Add(2 * time.Second)
 	rec.Error = "upgrade did not change owner within 90s"
 	if final.UpgradeError != "" {
 		rec.Error += ": " + final.UpgradeError
-	}
-	if final.Owner.PID != 0 {
-		rec.FromPID = final.Owner.PID
 	}
 	b.appendUpgrade(rec)
 }

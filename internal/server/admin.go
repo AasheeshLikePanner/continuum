@@ -34,6 +34,7 @@ func (s *Server) startAdmin(retry bool) error {
 		if err == nil {
 			mux := http.NewServeMux()
 			mux.HandleFunc("/stats", s.handleStats)
+			mux.HandleFunc("/owner",s.handleOwner)
 			mux.HandleFunc("/debug/socket-memory",s.handleSocketMemory)
 			mux.HandleFunc("/upgrade", s.handleUpgrade)
 			mux.HandleFunc("/drain", s.handleDrain)
@@ -83,7 +84,8 @@ func (a *adminServer) close() {
 }
 
 func (s *Server) handleStats(w http.ResponseWriter, r *http.Request) {
-	snap := s.stats.Snapshot()
+	var snap telemetry.Snapshot
+	if r.URL.Query().Get("detail")=="0"{snap=s.stats.FastSnapshot()}else{snap=s.stats.Snapshot()}
 	errStr, _ := s.lastErr.Load().(string)
 	out := adminStats{
 		Snapshot:      snap,
@@ -146,4 +148,19 @@ func(s *Server)handleSocketMemory(w http.ResponseWriter,req *http.Request){
 	}
 	w.Header().Set("Content-Type","application/json")
 	_ = json.NewEncoder(w).Encode(samples)
+}
+
+// Migration polling requires only ownership, state, and measured handoff
+// latency; it must not enumerate descriptors or stop data reactors.
+func(s *Server)handleOwner(w http.ResponseWriter,r *http.Request){
+	errStr,_:=s.lastErr.Load().(string)
+	out:=struct{
+		Owner telemetry.Owner `json:"owner"`
+		Handoff telemetry.HistogramView `json:"handoff"`
+		UpgradeActive bool `json:"upgrade_active"`
+		Degraded bool `json:"degraded"`
+		UpgradeError string `json:"upgrade_error,omitempty"`
+	}{s.stats.Owner,s.stats.Handoff.Snapshot(),s.upgradeActive.Load(),s.degraded.Load(),errStr}
+	w.Header().Set("Content-Type","application/json")
+	_ = json.NewEncoder(w).Encode(out)
 }

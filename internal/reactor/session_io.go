@@ -382,6 +382,7 @@ func (r *Reactor) quiesce(n, maxBytes int) quiesceResult {
 		res.active = len(r.sessions)
 		return res
 	}
+	res.prepared = make([]Prepared,0,min(n,len(r.sessions)))
 	used := 0
 	for slot, s := range r.sessions {
 		if n <= 0 {

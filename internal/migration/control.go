@@ -80,14 +80,18 @@ type record struct {
 }
 
 func encodeRecord(typ uint8, transferID uint64, payload []byte) ([]byte, error) {
-	if len(payload) > MaxRecord {
-		return nil, ErrRecordSize
-	}
-	b := make([]byte, controlHeader+len(payload))
+	return encodeRecordInto(nil,typ,transferID,payload)
+}
+
+func encodeRecordInto(dst []byte,typ uint8,transferID uint64,payload []byte)([]byte,error){
+	if len(payload)>MaxRecord{return nil,ErrRecordSize}
+	size:=controlHeader+len(payload)
+	if cap(dst)<size {dst=make([]byte,size)}
+	b:=dst[:size]
 	binary.LittleEndian.PutUint32(b[0:4], controlMagic)
 	b[4] = ControlVersion
 	b[5] = typ
-	// flags at 6:8 stay zero
+	b[6],b[7]=0,0 // a reused record must not retain flags
 	binary.LittleEndian.PutUint64(b[8:16], transferID)
 	binary.LittleEndian.PutUint32(b[16:20], uint32(len(payload)))
 	binary.LittleEndian.PutUint32(b[20:24], crc32.Checksum(payload, crcTable))
@@ -129,6 +133,7 @@ type Control struct {
 	uc *net.UnixConn
 
 	writeMu sync.Mutex
+	wbuf    []byte // protected by writeMu
 	rbuf    []byte
 	obuf    []byte
 }
@@ -136,7 +141,7 @@ type Control struct {
 func newControl(uc *net.UnixConn) *Control {
 	return &Control{
 		uc:   uc,
-		rbuf: make([]byte, MaxRecord+1),
+		rbuf: make([]byte, controlHeader+MaxRecord),
 		obuf: make([]byte, 4096),
 	}
 }
@@ -163,16 +168,15 @@ func (c *Control) Send(typ uint8, transferID uint64, payload []byte, fds []int) 
 	if len(fds) > MaxFDsPerMsg {
 		return ErrFDCount
 	}
-	rec, err := encodeRecord(typ, transferID, payload)
-	if err != nil {
-		return err
-	}
+	c.writeMu.Lock()
+	defer c.writeMu.Unlock()
+	rec,err:=encodeRecordInto(c.wbuf,typ,transferID,payload)
+	if err!=nil{return err}
+	c.wbuf=rec[:0]
 	var oob []byte
 	if len(fds) > 0 {
 		oob = unix.UnixRights(fds...)
 	}
-	c.writeMu.Lock()
-	defer c.writeMu.Unlock()
 	_ = c.uc.SetWriteDeadline(time.Now().Add(10 * time.Second))
 	n, _, err := c.uc.WriteMsgUnix(rec, oob, nil)
 	if err != nil {

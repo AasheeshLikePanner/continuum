@@ -163,7 +163,7 @@ func(e *epClient)generate(now int64){
 		if err:=e.send(frame);err!=nil{c.m.WriteErrors.Add(1);c.fail(err);return}
 	}
 	e.next=next
-	if e.fd>=0{heap.Push(&e.owner.timers,e)}
+	if e.fd>=0{heap.Fix(&e.owner.timers,e.timerIndex)}
 }
 
 func(e *epClient)deliver(h cp.Header,p []byte)bool{
@@ -287,8 +287,8 @@ func(d *driver)runEpoll(clients []*client)(runErr error){
 			for n:=0;n<256 && len(l.timers)>0;n++{
 				now:=monoNow()
 				if l.timers[0].next>now || (n%8==0 && !time.Now().Before(limit)){break}
-				e:=heap.Pop(&l.timers).(*epClient)
-				if e.fd>=0{e.generate(now)}
+				e:=l.timers[0]
+				if e.fd>=0{e.generate(now)}else{heap.Remove(&l.timers,0)}
 			}
 		}
 		n:=min(len(l.readReady),128)

@@ -1,7 +1,6 @@
 package reactor
 
 import (
-	"container/heap"
 	"errors"
 	"fmt"
 	"strings"
@@ -444,13 +443,12 @@ func (r *Reactor) runTimersUntil(now int64,budget int,deadline time.Time) {
 		if s.State.NextSendAt > now {
 			return
 		}
-		heap.Pop(&r.timers)
-		if s.closed || s.removed || s.draining || s.State.Drain() {
+		if s.closed || s.removed || s.draining || s.State.Drain() || s.State.PeerClosed() || !s.State.Welcomed() {
+			r.timers.remove(s)
 			continue
 		}
-		if !s.State.Welcomed() {
-			continue
-		}
+		// Keep the root installed. A periodic timer only moves forward,
+		// so generateData fixes its index once instead of pop+push.
 		r.generateData(s, now)
 	}
 }

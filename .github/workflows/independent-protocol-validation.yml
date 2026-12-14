@@ -52,7 +52,7 @@ jobs:
           go build -o "$bin/continuum" ./cmd/continuum
           go build -o "$bin/loadgen" ./cmd/loadgen
           go build -o "$bin/bench" ./cmd/bench
-          CONTINUUM_BUCKET_TIMERS=1 CONTINUUM_BATCH_COUNTERS=1 CONTINUUM_DYNAMIC_OUT=1 CONTINUUM_SHORT_READ=1 CONTINUUM_MIGRATION_WORKERS=4 CONTINUUM_MIGRATION_BATCH=253 timeout --kill-after=5s 60s "$bin/bench" \
+          CONTINUUM_REACTOR_THREAD=locked CONTINUUM_BUCKET_TIMERS=1 CONTINUUM_BATCH_COUNTERS=1 CONTINUUM_DYNAMIC_OUT=1 CONTINUUM_SHORT_READ=1 CONTINUUM_MIGRATION_WORKERS=4 CONTINUUM_MIGRATION_BATCH=253 timeout --kill-after=5s 60s "$bin/bench" \
             -conns 2000 -rate 1 -payload 128 -duration 20s -warmup 3s -defer-traffic \
             -upgrades 2 -connect-rate 2000 -reactors 2 -loadgen-shards 2 -loadgen-epoll \
             -listen 127.0.0.1:9200 -admin 127.0.0.1:9201 -loadgen-admin 127.0.0.1:9301 \
@@ -84,30 +84,45 @@ jobs:
             -server-bin "$bin/continuum" -loadgen-bin "$bin/loadgen" -out "$RUNNER_TEMP/results/ssh-smoke" -tag ssh-smoke || { cat "$RUNNER_TEMP/results/ssh-smoke/"*.log; exit 1; }
       - name: Million-timer scheduling microbenchmark
         run: go test ./internal/reactor -run '^$' -bench '^BenchmarkPeriodicScheduler$' -benchtime=500ms -count=3 -benchmem
-      - name: Steady-state deadline bucket A/B (same runner and resources)
+      - name: CPU-local reactor execution comparison
         shell: bash
         run: |
           set -euo pipefail
           bin="$RUNNER_TEMP/smoke-bin"
           sudo prlimit --pid $$ --nofile=262144:262144
+          mapfile -t cpus < <(python3 -c 'import os; print(*sorted(os.sched_getaffinity(0)),sep=chr(10))')
+          if [[ "${#cpus[@]}" -lt 4 ]]; then echo "need four allowed CPUs"; exit 1; fi
+          sc="${cpus[0]},${cpus[1]}"
+          lc="${cpus[2]},${cpus[3]}"
           failed=0
           trial=0
-          for mode in 0 1 1 0; do
+          for mode in unbound locked pinned pinned locked unbound; do
             trial=$((trial+1))
-            out="$RUNNER_TEMP/results/timers-$trial-$mode"
+            out="$RUNNER_TEMP/results/thread-$trial-$mode"
             mkdir -p "$out"
             port=$((9600+trial*200))
-            echo "TIMER TRIAL $trial buckets=$mode"
+            admin=$((port+1))
+            echo "THREAD TRIAL $trial mode=$mode server=$sc clients=$lc"
             set +e
-            CONTINUUM_BUCKET_TIMERS="$mode" CONTINUUM_BATCH_COUNTERS=1 CONTINUUM_SHORT_READ=1 CONTINUUM_DYNAMIC_OUT=1 timeout --kill-after=5s 180s "$bin/bench" \
+            CONTINUUM_REACTOR_THREAD="$mode" CONTINUUM_BUCKET_TIMERS=1 CONTINUUM_BATCH_COUNTERS=1 CONTINUUM_SHORT_READ=1 CONTINUUM_DYNAMIC_OUT=1 timeout --kill-after=5s 180s "$bin/bench" \
               -conns 100000 -rate 1 -payload 128 -duration 45s -warmup 10s \
-              -upgrades 0 -connect-rate 4000 -reactors 2 -loadgen-shards 4 \
+              -upgrades 0 -connect-rate 4000 -reactors 2 -loadgen-shards 2 \
               -loadgen-epoll -defer-traffic -server-procs 2 -loadgen-procs 1 \
-              -listen "127.0.0.1:$port" -admin "127.0.0.1:$((port+1))" -loadgen-admin "127.0.0.1:$((port+101))" \
-              -server-bin "$bin/continuum" -loadgen-bin "$bin/loadgen" -out "$out" -tag "timers-$trial" 2>&1 | tee "$out/console.log"
-            rc=${PIPESTATUS[0]}
+              -server-cpus "$sc" -loadgen-cpus "$lc" \
+              -listen "127.0.0.1:$port" -admin "127.0.0.1:$admin" -loadgen-admin "127.0.0.1:$((port+101))" \
+              -server-bin "$bin/continuum" -loadgen-bin "$bin/loadgen" -out "$out" -tag "thread-$trial" > "$out/console.log" 2>&1 &
+            runner=$!
+            while kill -0 "$runner" 2>/dev/null; do
+              printf '%s ' "$(date -Is)" >> "$out/thread-scheduling.jsonl"
+              curl -fsS --max-time 1 "http://127.0.0.1:$admin/debug/reactor-scheduling" >> "$out/thread-scheduling.jsonl" 2>/dev/null || true
+              printf '\n' >> "$out/thread-scheduling.jsonl"
+              sleep 2
+            done
+            wait "$runner"
+            rc=$?
             set -e
-            echo "TIMER TRIAL $trial buckets=$mode exit=$rc"
+            cat "$out/console.log"
+            echo "THREAD TRIAL $trial mode=$mode exit=$rc"
             if [[ "$rc" != 0 ]]; then failed=1; fi
             if [[ "$rc" == 124 || "$rc" == 137 ]]; then exit "$rc"; fi
           done

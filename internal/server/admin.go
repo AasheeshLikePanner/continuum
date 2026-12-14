@@ -36,6 +36,7 @@ func (s *Server) startAdmin(retry bool) error {
 			mux.HandleFunc("/stats", s.handleStats)
 			mux.HandleFunc("/owner",s.handleOwner)
 			mux.HandleFunc("/debug/socket-memory",s.handleSocketMemory)
+			mux.HandleFunc("/debug/reactor-scheduling",s.handleReactorScheduling)
 			mux.HandleFunc("/upgrade", s.handleUpgrade)
 			mux.HandleFunc("/drain", s.handleDrain)
 			mux.HandleFunc("/arm-traffic", func(w http.ResponseWriter, r *http.Request) {
@@ -163,4 +164,12 @@ func(s *Server)handleOwner(w http.ResponseWriter,r *http.Request){
 	}{s.stats.Owner,s.stats.Handoff.Snapshot(),s.upgradeActive.Load(),s.degraded.Load(),errStr}
 	w.Header().Set("Content-Type","application/json")
 	_ = json.NewEncoder(w).Encode(out)
+}
+
+func(s *Server)handleReactorScheduling(w http.ResponseWriter,req *http.Request){
+ if req.Method!=http.MethodGet{http.Error(w,"GET required",http.StatusMethodNotAllowed);return}
+ out:=make([]reactor.ThreadScheduling,0,len(s.reactors))
+ for _,r:=range s.reactors{out=append(out,r.ThreadScheduling())}
+ w.Header().Set("Content-Type","application/json")
+ _=json.NewEncoder(w).Encode(out)
 }

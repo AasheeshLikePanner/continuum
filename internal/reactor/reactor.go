@@ -93,6 +93,9 @@ type Reactor struct {
 	cmds     chan command
 	stop     atomic.Bool
 	started  chan struct{}
+	startErr error
+	threadID atomic.Int64
+	threadCPU atomic.Int64
 	done     chan struct{}
 	loopErr  atomic.Value // error
 
@@ -207,19 +210,22 @@ func New(cfg Config, stats *telemetry.Server) (*Reactor, error) {
 func protocolFrameCap(cfg Config) int { return 28 + cfg.PayloadBytes }
 
 // Start launches the locked reactor thread.
-func (r *Reactor) Start() {
+func (r *Reactor) Start() error {
 	go func() {
-		// LockOSThread is intentional: epoll ownership and session mutation
-		// remain on one OS thread, which makes fd lifecycle reasoning local.
-		// The goroutine may still be rescheduled by the Go runtime after the
-		// syscall returns, but it is the only goroutine that ever executes
-		// Reactor.session code.
-		_ = unix.SetNonblock(r.wakeFD, true)
+		defer close(r.done)
+		release,err:=r.bindThread(os.Getenv("CONTINUUM_REACTOR_THREAD"))
+		if err!=nil{
+			r.startErr=err
+			r.shutdown()
+			close(r.started)
+			return
+		}
+		defer release()
 		close(r.started)
 		r.loop()
-		close(r.done)
 	}()
 	<-r.started
+	return r.startErr
 }
 
 // Independent phase slices prevent a timer burst from starving I/O or

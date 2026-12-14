@@ -172,7 +172,7 @@ func (s *Server) makeReactors(incarnation uint32) error {
 		if err != nil {
 			return err
 		}
-		r.Start()
+		if err:=r.Start();err!=nil{return fmt.Errorf("start reactor %d: %w",i,err)}
 		s.reactors = append(s.reactors, r)
 	}
 	return nil

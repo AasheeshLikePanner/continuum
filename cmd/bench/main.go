@@ -238,6 +238,7 @@ func main() {
 	if b.cfg.requireMillion {
 		if b.cfg.conns!=1000000||b.cfg.rate!=1||b.cfg.interval!=time.Second||b.cfg.payload!=128||b.cfg.duration!=5*time.Minute||b.cfg.upgrades!=10||len(b.remote)==0||!b.cfg.deferTraffic||!b.cfg.loadgenEpoll{fatalf("million acceptance requires 1M sockets, rate 1 each way, payload 128, 300s, 10 upgrades, and independent verifiers")}
 		b.cfg.windowProgress=true
+		if err:=checkMillionGuard();err!=nil{fatalf("million guard: %v",err)}
 	}
 	if b.cfg.shards < 1 {
 		b.cfg.shards = 1
@@ -1142,6 +1143,10 @@ func (b *bench) evaluate(rep *report) {
 			}
 		}
 		add("upgrades inside measurement", fmt.Sprintf("=%d", b.cfg.upgrades), inWindow == b.cfg.upgrades, strconv.Itoa(inWindow))
+	}
+	if b.cfg.requireMillion {
+		add("complete migration metric history",fmt.Sprintf("=%d",b.cfg.upgrades),final.Counters["metrics_transfers"]==int64(b.cfg.upgrades),strconv.FormatInt(final.Counters["metrics_transfers"],10))
+		add("missed server schedule slots (whole run)","= 0",final.Counters["missed_schedules"]==0,strconv.FormatInt(final.Counters["missed_schedules"],10))
 	}
 	add("migration ambiguous", "= 0", final.Counters["migration_ambiguous"] == 0, strconv.FormatInt(final.Counters["migration_ambiguous"], 10))
 	add("old processes alive", "= 0", len(oldAlive) == 0, fmt.Sprintf("%v", oldAlive))

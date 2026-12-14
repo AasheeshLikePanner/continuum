@@ -24,6 +24,8 @@ type CounterState struct {
 	MigrationAborts    int64 `json:"migration_aborts"`
 	MigrationAmbiguous int64 `json:"migration_ambiguous"`
 	ListenerTransfers  int64 `json:"listener_transfers"`
+	MissedSchedules int64 `json:"missed_schedules"`
+	MetricsTransfers int64 `json:"metrics_transfers"`
 }
 
 func (c *Coordinator) metricsPayload() MetricsPayload {
@@ -37,6 +39,8 @@ func (c *Coordinator) metricsPayload() MetricsPayload {
 			MigrationAborts:    c.stats.Counters.MigrationAborts.Load(),
 			MigrationAmbiguous: c.stats.Counters.MigrationAmbiguous.Load(),
 			ListenerTransfers:  c.stats.Counters.ListenerTransfers.Load(),
+			MissedSchedules:c.stats.Counters.MissedSchedules.Load(),
+			MetricsTransfers:c.stats.Counters.MetricsTransfers.Load()+1,
 		},
 	}
 }
@@ -66,5 +70,7 @@ func (a *Agent) mergeMetrics(payload []byte) error {
 	a.opts.Stats.Counters.MigrationAborts.Add(mp.Counters.MigrationAborts)
 	a.opts.Stats.Counters.MigrationAmbiguous.Add(mp.Counters.MigrationAmbiguous)
 	a.opts.Stats.Counters.ListenerTransfers.Add(mp.Counters.ListenerTransfers)
+	a.opts.Stats.Counters.MissedSchedules.Add(mp.Counters.MissedSchedules)
+	a.opts.Stats.Counters.MetricsTransfers.Add(mp.Counters.MetricsTransfers)
 	return nil
 }

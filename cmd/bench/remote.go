@@ -25,6 +25,8 @@ type remoteShard struct {
  CPUs string `json:"cpus,omitempty"`
  Procs int `json:"procs,omitempty"`
  AdminPort int `json:"admin_port,omitempty"`
+ MemoryMaxBytes int64 `json:"memory_max_bytes,omitempty"`
+ ReserveBytes int64 `json:"reserve_bytes,omitempty"`
 }
 
 var sshHostPattern=regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_.@-]*$`)
@@ -55,6 +57,7 @@ func (b *bench) configureRemote() error {
   if endpoints[key]{return fmt.Errorf("duplicate remote admin endpoint %s",key)}
   endpoints[key]=true
   if !sshHostPattern.MatchString(r.Host)|| !strings.HasPrefix(r.Binary,"/") || len(r.SourceIPs)==0 || r.Procs<0{return fmt.Errorf("invalid shard %d",i)}
+  if b.cfg.requireMillion && (r.MemoryMaxBytes<512<<20 || r.ReserveBytes<2<<30 || r.Procs!=1 || r.CPUs==""){return fmt.Errorf("million verifier %d requires explicit memory guard and dedicated CPU allocation",i)}
   for _,s:=range r.SourceIPs {
    ip:=net.ParseIP(s)
    if ip==nil||ip.To4()==nil||ip.IsLoopback()||ip.IsUnspecified()||ip.IsMulticast(){return fmt.Errorf("shard %d invalid source IPv4 %q",i,s)}
@@ -99,7 +102,8 @@ func (b *bench) startRemote(i int, localAdmin string, conns int) error {
  // Binary integrity and descriptor headroom are checked remotely before
  // any data socket opens. JSON is the verifier's sole stdout output.
  script:="set -eu; test \"$(sha256sum "+shellQuote(r.Binary)+" | cut -d ' ' -f 1)\" = "+shellQuote(hash)+"; "+
-  "limit=$(ulimit -n); test \"$limit\" = unlimited || test \"$limit\" -ge "+strconv.Itoa(conns+1024)+" || { echo insufficient-remote-descriptors >&2; exit 1; }; exec "+shellCommand(args)
+  "limit=$(ulimit -n); test \"$limit\" = unlimited || test \"$limit\" -ge "+strconv.Itoa(conns+1024)+" || { echo insufficient-remote-descriptors >&2; exit 1; }; "
+ if b.cfg.requireMillion{script+=guardRemote(r,label,conns,args,deadline)}else{script+="exec "+shellCommand(args)}
  cmd:=exec.Command("ssh","-T","-o","BatchMode=yes","-o","StrictHostKeyChecking=yes","-o","ExitOnForwardFailure=yes","-o","ConnectTimeout=10","-o","ServerAliveInterval=5","-o","ServerAliveCountMax=3","-L",localAdmin+":127.0.0.1:"+port,"--",r.Host,script)
  out,err:=os.Create(b.loadgenJSONPath(i));if err!=nil{return err}
  cmd.Stdout=out;cmd.Stderr=b.loadgenLogs[i]

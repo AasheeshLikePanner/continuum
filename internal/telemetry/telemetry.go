@@ -233,6 +233,7 @@ type Counters struct {
 	BytesIn       atomic.Int64
 	BytesOut      atomic.Int64
 	MissedSchedules atomic.Int64
+	MetricsTransfers atomic.Int64
 	ReadBudgetPauses atomic.Int64
 	QueuedBytes   atomic.Int64
 	MigrationBatches atomic.Int64
@@ -301,6 +302,7 @@ func (c *Counters) Snapshot() map[string]int64 {
 		"bytes_in":            c.BytesIn.Load(),
 		"bytes_out":           c.BytesOut.Load(),
 		"missed_schedules":    c.MissedSchedules.Load(),
+		"metrics_transfers": c.MetricsTransfers.Load(),
 		"read_budget_pauses":  c.ReadBudgetPauses.Load(),
 		"queued_bytes":        c.QueuedBytes.Load(),
 		"migration_batches":   c.MigrationBatches.Load(),

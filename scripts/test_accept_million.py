@@ -1,0 +1,28 @@
+import unittest
+from accept_million import cpuset,slots,host_guard,plan,GIB,N
+def fake(boot,ips):
+    return dict(boot_id=boot,cpus=list(range(32)),available=64*GIB,page_size=4096,tcp_pages=100,tcp_high=5000000,ct_count=50,ct_max=3000000,ports=[10000,59999],reserved="",nofile=[2000000,2000000],nr_open=2000000,cgroup_v2=True,user_systemd=True,ips=ips,sha256="abc")
+class Preflight(unittest.TestCase):
+    def test_port_capacity(self):
+        self.assertEqual(cpuset("0-2,5"),{0,1,2,5})
+        p=fake("x",[]);p["ports"]=[10,20];p["reserved"]="9-12,20";self.assertEqual(slots(p),7)
+    def test_memory_guard(self):
+        p=fake("x",[]);p["available"]=10*GIB
+        with self.assertRaises(ValueError): host_guard(p,N,24*GIB,8*GIB,"server")
+    def test_reject_same_server_host(self):
+        p=fake("same",["10.0.0.1","10.0.0.2"])
+        inv=[dict(host="x",binary="/x",source_ips=["10.0.0.2"],cpus="0",procs=1,memory_max_bytes=GIB,reserve_bytes=2*GIB)]
+        with self.assertRaisesRegex(ValueError,"server host"):
+            plan(inv,p,[p],"10.0.0.1",{0},1,24*GIB,8*GIB,"abc")
+    def test_full_plan(self):
+        p=fake("server",["10.0.0.1"])
+        inv=[];remote=[]
+        for i in range(40):
+            ips=[f"10.1.{i}.1"]
+            inv.append(dict(host=f"h{i}",binary="/x",source_ips=ips,cpus="0",procs=1,memory_max_bytes=GIB,reserve_bytes=2*GIB))
+            remote.append(fake(f"boot{i}",ips))
+        out=plan(inv,p,remote,"10.0.0.1",set(range(24)),24,24*GIB,8*GIB,"abc")
+        self.assertEqual(sum(out["planned_connections_per_host"]),N)
+        remote[2]["sha256"]="wrong"
+        with self.assertRaisesRegex(ValueError,"hash differs"):
+            plan(inv,p,remote,"10.0.0.1",set(range(24)),24,24*GIB,8*GIB,"abc")

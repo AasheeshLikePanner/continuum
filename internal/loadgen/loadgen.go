@@ -122,6 +122,7 @@ type Metrics struct {
 	DownstreamNeg   atomic.Int64
 
 	windowAck atomic.Pointer[telemetry.Histogram]
+	measurement atomic.Pointer[measurementWindow]
 
 	AckLatency   *telemetry.Histogram
 	WriteLatency *telemetry.Histogram
@@ -229,6 +230,7 @@ type client struct {
 	ackPayload []byte
 	ackFrame   []byte
 
+	window clientWindow
 	expectedServer uint64
 	lastServerDataAt int64
 	serverDigest   uint64
@@ -296,6 +298,7 @@ func Run(cfg Config) error {
 	})
 	mux.HandleFunc("/abort", driver.handleAbort)
 	mux.HandleFunc("/window/start", driver.handleWindowStart)
+	mux.HandleFunc("/measure-window",driver.handleMeasureWindow)
 	mux.HandleFunc("/window/stop", driver.handleWindowStop)
 	mux.HandleFunc("/runtime", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -730,6 +733,7 @@ func (c *client) writeLoop() {
 	x ^= x >> 31
 	phase := time.Duration(x % uint64(interval))
 	next := time.Now().Add(phase)
+	c.window.origin=monoNow()+time.Until(next).Nanoseconds()
 	timer := time.NewTimer(time.Hour)
 	if !timer.Stop() {
 		<-timer.C
@@ -811,6 +815,7 @@ func (c *client) writeLoop() {
 		if err == nil {
 			c.sent++
 			c.nextSend++
+			c.recordWindowSend(intended,w1)
 		}
 		c.mu.Unlock()
 		if err != nil {
@@ -910,6 +915,7 @@ func (c *client) handleFrame(h cp.Header,payload []byte,readAt int64) bool {
 		}
 		c.serverDigest = cp.DigestStep(c.serverDigest, h.Sequence, payload)
 		c.expectedServer++
+		c.recordWindowReceive(readAt)
 		if c.lastServerDataAt>0{c.m.ServerGap.Observe(readAt-c.lastServerDataAt)}
 		c.lastServerDataAt=readAt
 		c.m.ServerFrames.Add(1)
@@ -961,7 +967,9 @@ func (c *client) handleFrame(h cp.Header,payload []byte,readAt int64) bool {
 		window := c.m.windowAck.Load()
 		// A cumulative ACK completes every outstanding frame through its
 		// sequence, so count every frame's latency, including the oldest.
+		measurement:=c.m.measurement.Load()
 		for _, acknowledged := range c.inflight[:idx+1] {
+			if measurement!=nil && measurement.contains(acknowledged.intended) && measurement.contains(readAt){c.window.acked++}
 			lat := readAt-acknowledged.intended
 			c.m.AckLatency.Observe(lat)
 			if window!=nil {window.Observe(lat)}
@@ -1149,6 +1157,7 @@ type Result struct {
 	Violations int64                    `json:"violations"`
 	CleanEnds  int64                    `json:"clean_ends"`
 	Progress ConnectionProgress `json:"connection_progress"`
+	WindowProgress WindowProgress `json:"window_progress"`
 	Established int64                   `json:"established"`
 	StopRequested bool                  `json:"stop_requested"`
 	AckPending int64                    `json:"ack_pending"`
@@ -1249,6 +1258,7 @@ func (d *driver) result(clients []*client, note string) Result {
 		Violations: violations,
 		CleanEnds: m.CleanEnds.Load(),
 		Progress: summarizeConnections(clients),
+		WindowProgress: summarizeWindow(clients,m.measurement.Load()),
 		Established: m.Established.Load(),
 		StopRequested: d.stopRequested.Load(),
 		AckPending: m.ClientSent.Load() - m.ClientFramesAcked.Load(),

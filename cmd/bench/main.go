@@ -169,6 +169,8 @@ type bench struct {
 		deferTraffic bool
 		loadgenEpoll bool
 		remoteInventory string
+		windowProgress bool
+		requireMillion bool
 	}
 
 	outDir string
@@ -220,6 +222,8 @@ func main() {
 	flag.IntVar(&b.cfg.loadgenProcs,"loadgen-procs",0,"GOMAXPROCS per independent loadgen; zero inherits environment")
 	flag.BoolVar(&b.cfg.loadgenEpoll,"loadgen-epoll",false,"use independent epoll verifier instead of per-connection goroutines")
 	flag.StringVar(&b.cfg.remoteInventory,"remote-loadgens","","JSON inventory of SSH load-generator hosts (single local server)")
+	flag.BoolVar(&b.cfg.windowProgress,"window-progress",false,"measure each connection inside a fixed verifier-local window")
+	flag.BoolVar(&b.cfg.requireMillion,"require-million",false,"require exact canonical million-connection configuration and per-stream window gates")
 	flag.Parse()
 
 	b.outDir = b.cfg.outDir
@@ -230,6 +234,10 @@ func main() {
 	}
 	if b.cfg.remoteInventory != "" {
 		if err := b.configureRemote(); err != nil { fatalf("remote inventory: %v", err) }
+	}
+	if b.cfg.requireMillion {
+		if b.cfg.conns!=1000000||b.cfg.rate!=1||b.cfg.interval!=time.Second||b.cfg.payload!=128||b.cfg.duration!=5*time.Minute||b.cfg.upgrades!=10||len(b.remote)==0||!b.cfg.deferTraffic||!b.cfg.loadgenEpoll{fatalf("million acceptance requires 1M sockets, rate 1 each way, payload 128, 300s, 10 upgrades, and independent verifiers")}
+		b.cfg.windowProgress=true
 	}
 	if b.cfg.shards < 1 {
 		b.cfg.shards = 1
@@ -307,6 +315,9 @@ func (b *bench) run() error {
 		fmt.Println("bench: both directions armed")
 	}
 	time.Sleep(b.cfg.warmup)
+	if b.cfg.windowProgress {
+		if err:=b.postShards("/measure-window?duration_ns="+strconv.FormatInt(int64(b.cfg.duration),10),b.cfg.requestTO);err!=nil{return fmt.Errorf("arm fixed measurement window: %w",err)}
+	}
 
 	initial, err := b.ping()
 	if err != nil { return fmt.Errorf("initial window sample: %w", err) }
@@ -907,6 +918,7 @@ func (b *bench) buildReport(started, measureStart time.Time, elapsed time.Durati
 			"source_ips_by_shard":b.sourceIPs, "remote_loadgens":b.remote,
 			"loadgen_shards": b.cfg.shards,
 			"measure_start": measureStart, "defer_traffic": b.cfg.deferTraffic, "loadgen_epoll": b.cfg.loadgenEpoll,
+			"window_progress":b.cfg.windowProgress,"million_acceptance":b.cfg.requireMillion,
 		},
 		StartedAt: started, EndedAt: time.Now(), ServerBin: b.cfg.serverBin, LoadgenBin: b.cfg.loadgenBin,
 		FinalServer: finalServer, FinalLoad: finalLoad,
@@ -1090,6 +1102,16 @@ func (b *bench) evaluate(rep *report) {
 	add("clean END frames", fmt.Sprintf("=%d", b.cfg.conns), rep.FinalLoad.CleanEnds == int64(b.cfg.conns), strconv.FormatInt(rep.FinalLoad.CleanEnds, 10))
 	progress:=rep.FinalLoad.Progress
 	add("per-connection bidirectional progress","every original connection sends and receives",progress.Count==int64(b.cfg.conns)&&progress.MinSent>0&&progress.MinReceived>0,fmt.Sprintf("count=%d min_sent=%d min_received=%d",progress.Count,progress.MinSent,progress.MinReceived))
+	if b.cfg.windowProgress {
+		w:=rep.FinalLoad.WindowProgress
+		clientOffered:=int64(b.cfg.duration.Seconds()*b.cfg.rate)
+		clientMin:=max(int64(1),int64(float64(clientOffered)*0.99))
+		serverMin:=max(int64(1),int64(float64(b.cfg.duration)/float64(b.cfg.interval)*0.99))
+		add("fixed per-connection window","all connections; exact duration; valid accounting",w.Count==int64(b.cfg.conns)&&w.DurationNS==int64(b.cfg.duration)&&w.Invalid==0,fmt.Sprintf("count=%d duration=%dns invalid=%d",w.Count,w.DurationNS,w.Invalid))
+		add("per-connection offered slots",fmt.Sprintf(">= %d",clientOffered),w.MinOffered>=clientOffered,fmt.Sprintf("min=%d offered=%d missed=%d",w.MinOffered,w.Offered,w.MissedSlots))
+		add("per-connection in-window delivery",fmt.Sprintf("sent+acked >= %d; received >= %d",clientMin,serverMin),w.MinSent>=clientMin&&w.MinAcked>=clientMin&&w.MinReceived>=serverMin,fmt.Sprintf("sent=%d acked=%d received=%d max_recv_gap=%s",w.MinSent,w.MinAcked,w.MinReceived,time.Duration(w.MaxReceiveGapNS)))
+		if b.cfg.requireMillion{add("missed client schedule slots","= 0",w.MissedSlots==0,strconv.FormatInt(w.MissedSlots,10))}
+	}
 	add("per-connection migration markers",fmt.Sprintf("exactly %d per connection",b.cfg.upgrades),progress.Count==int64(b.cfg.conns)&&progress.MinMigrations==int64(b.cfg.upgrades)&&progress.MaxMigrations==int64(b.cfg.upgrades),fmt.Sprintf("min=%d max=%d",progress.MinMigrations,progress.MaxMigrations))
 	add("reconnects", "= 0", c["reconnects"] == 0, strconv.FormatInt(c["reconnects"], 10))
 	add("resets", "= 0", c["resets"] == 0, strconv.FormatInt(c["resets"], 10))
@@ -1178,6 +1200,7 @@ func mergeLoadgenResults(parts []loadgen.Result) (loadgen.Result, error) {
 	out.Violations, out.CleanEnds, out.Established, out.AckPending = 0, 0, 0, 0
 	out.StopRequested = true
 	out.Progress=loadgen.ConnectionProgress{}
+	out.WindowProgress=loadgen.WindowProgress{}
 	for _, p := range parts {
 		for k, v := range p.Counters {
 			out.Counters[k] += v
@@ -1198,6 +1221,7 @@ func mergeLoadgenResults(parts []loadgen.Result) (loadgen.Result, error) {
 		out.Established += p.Established
 		out.AckPending += p.AckPending
 		out.Progress.Merge(p.Progress)
+		out.WindowProgress.Merge(p.WindowProgress)
 		out.StopRequested = out.StopRequested && p.StopRequested
 	}
 	var err error

@@ -119,6 +119,7 @@ func(e *epClient)written(n int){
 	c:=e.c
 	now:=monoNow()
 	c.inflight[len(c.inflight)-1].sent=now
+	c.recordWindowSend(c.inflight[len(c.inflight)-1].intended,now)
 	c.sent++
 	c.nextSend++
 	c.m.ClientSent.Add(1)
@@ -321,7 +322,7 @@ func(d *driver)runEpoll(clients []*client)(runErr error){
 			select{
 			case <-d.startTraffic:
 				armed=true;now:=monoNow()
-				for _,c:=range clients{if c.ep.fd>=0{c.ep.next=now+epPhase(c.session,int64(c.interval));l.updateTimer(c.ep)}}
+				for _,c:=range clients{if c.ep.fd>=0{c.ep.next=now+epPhase(c.session,int64(c.interval));c.window.origin=c.ep.next;l.updateTimer(c.ep)}}
 			default:
 			}
 		}

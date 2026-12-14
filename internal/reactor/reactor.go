@@ -45,6 +45,7 @@ type Config struct {
 	ShortRead bool // opt-in stream short-read optimization
 	DynamicWriteInterest bool // opt-in: EPOLLOUT only after EAGAIN
 	BatchHotCounters bool // opt-in reactor-local accounting
+	BucketTimers bool // opt-in bounded 1ms deadline buckets
 }
 
 func (c *Config) defaults() {
@@ -103,6 +104,7 @@ type Reactor struct {
 	ready     []uint64
 	readyHead int
 	timers    timerHeap
+	buckets bucketTimers
 	// budgetPaused holds sessions whose reads were stopped by the global
 	// queued-bytes budget. Edge-triggered epoll will not report the bytes that
 	// are already buffered again, so these sessions must be re-armed when the
@@ -169,6 +171,7 @@ func New(cfg Config, stats *telemetry.Server) (*Reactor, error) {
 	cfg.ShortRead = cfg.ShortRead || os.Getenv("CONTINUUM_SHORT_READ") == "1"
 	cfg.DynamicWriteInterest = cfg.DynamicWriteInterest || os.Getenv("CONTINUUM_DYNAMIC_OUT") == "1"
 	cfg.BatchHotCounters=cfg.BatchHotCounters||os.Getenv("CONTINUUM_BATCH_COUNTERS")=="1"
+	cfg.BucketTimers=cfg.BucketTimers||os.Getenv("CONTINUUM_BUCKET_TIMERS")=="1"
 	epfd, err := unix.EpollCreate1(unix.EPOLL_CLOEXEC)
 	if err != nil {
 		return nil, fmt.Errorf("reactor %d: epoll_create1: %w", cfg.ID, err)
@@ -269,8 +272,8 @@ func (r *Reactor) computeTimeout() int {
 		// a session paused before it read the socket.
 		return 1
 	}
-	if len(r.timers) > 0 {
-		d := r.timers[0].State.NextSendAt - monoNow()
+	if deadline,ok:=r.timerDeadline();ok {
+		d := deadline - monoNow()
 		if d <= 0 {
 			return 0
 		}
@@ -365,7 +368,7 @@ func (r *Reactor) apply(c command) {
 			}
 			s.draining = true
 			s.State.SetFlag(session.FlagDrain, true)
-			r.timers.remove(s)
+			r.removeTimer(s)
 			s.clearReady()
 			r.maybeFinalize(s)
 			n++
@@ -383,7 +386,7 @@ func (r *Reactor) apply(c command) {
 	case cmdSocketMemory:
 		c.reply <- r.sampleSocketMemory(c.n)
 	case cmdView:
-		c.reply <- View{ID: r.cfg.ID, Active: r.active.Load(), Ready: len(r.ready) - r.readyHead, Timers: len(r.timers)}
+		c.reply <- View{ID: r.cfg.ID, Active: r.active.Load(), Ready: len(r.ready) - r.readyHead, Timers: r.timerCount()}
 	}
 }
 
@@ -451,17 +454,15 @@ func (r *Reactor) runTimers(now int64, budget int) {
 }
 
 func (r *Reactor) runTimersUntil(now int64,budget int,deadline time.Time) {
-	for count:=0;count<budget && len(r.timers)>0;count++ {
+	for count:=0;count<budget;count++ {
 		if count>0 && count%8==0 && !deadline.IsZero() {
 			if !time.Now().Before(deadline) {return}
 			now=monoNow()
 		}
-		s := r.timers[0]
-		if s.State.NextSendAt > now {
-			return
-		}
+		s:=r.dueTimer(now)
+		if s==nil{return}
 		if s.closed || s.removed || s.draining || s.State.Drain() || s.State.PeerClosed() || !s.State.Welcomed() {
-			r.timers.remove(s)
+			r.removeTimer(s)
 			continue
 		}
 		// Keep the root installed. A periodic timer only moves forward,
@@ -767,7 +768,7 @@ func (r *Reactor) closeSession(s *Session, reason string) {
 		r.stats.Counters.Closed.Add(1)
 		r.freeSlot(s.slot)
 	}
-	r.timers.remove(s)
+	r.removeTimer(s)
 	if s.State.Out != nil {
 		r.stats.Counters.QueuedBytes.Add(-int64(len(s.State.Out)))
 		s.State.Out = nil
@@ -903,7 +904,7 @@ func (r *Reactor) armTraffic() {
 	for _, s := range r.sessions {
 		if !s.closed && !s.removed && !s.draining && s.State.Welcomed() && !s.State.PeerClosed() {
 			s.State.NextSendAt = now + timerPhase(s.SessionID, s.State.IntervalNanos)
-			r.timers.update(s)
+			r.updateTimer(s)
 		}
 	}
 }

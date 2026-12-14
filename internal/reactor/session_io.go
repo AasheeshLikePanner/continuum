@@ -24,6 +24,8 @@ type Session struct {
 	cookie uint64
 
 	timerIndex int
+	timerBucket *deadlineBucket
+	timerPrev,timerNext *Session
 	queued     bool
 	readyRead bool // pending explicit read work on the local ready queue
 	readPaused bool
@@ -118,7 +120,7 @@ func (r *Reactor) handleFrame(s *Session, h protocol.Header, payload []byte) err
 			now := monoNow()
 			phase := timerPhase(s.SessionID, s.State.IntervalNanos)
 			s.State.NextSendAt = now + phase
-			r.timers.update(s)
+			r.updateTimer(s)
 		}
 		return nil
 
@@ -229,7 +231,7 @@ func (r *Reactor) advanceDataSlot(s *Session, now int64, sent bool) {
 	if !sent { missed++ }
 	if missed > 0 { r.addMissedSchedules(missed) }
 	s.State.NextSendAt = next
-	r.timers.update(s)
+	r.updateTimer(s)
 }
 
 // sendFrame writes a serialized frame without splitting it across sessions.
@@ -389,7 +391,7 @@ func (r *Reactor) peerEOF(s *Session) {
 		return
 	}
 	s.State.SetFlag(session.FlagPeerClosed, true)
-	r.timers.remove(s)
+	r.removeTimer(s)
 	if s.State.PendingAck() {
 		r.flushAck(s)
 	}
@@ -421,7 +423,7 @@ func (r *Reactor) quiesce(n, maxBytes int) quiesceResult {
 		}
 		// Explicitly remove from epoll before the fd leaves this reactor.
 		_ = unix.EpollCtl(r.epfd, unix.EPOLL_CTL_DEL, s.fd, nil)
-		r.timers.remove(s)
+		r.removeTimer(s)
 		delete(r.sessions, slot)
 		r.freeSlot(slot)
 		r.active.Add(-1)
@@ -522,7 +524,7 @@ func (r *Reactor) install(batch []Adopted, bump bool) error {
 			if s.State.NextSendAt == 0 {
 				s.State.NextSendAt = monoNow()
 			}
-			r.timers.update(s)
+			r.updateTimer(s)
 		}
 		r.enqueueReady(s)
 	}

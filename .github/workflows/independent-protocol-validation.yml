@@ -82,7 +82,9 @@ jobs:
             -reactors 2 -loadgen-epoll -defer-traffic -remote-loadgens "$tmp/inventory.json" \
             -listen "$ip:9400" -admin 127.0.0.1:9401 -loadgen-admin 127.0.0.1:9501 \
             -server-bin "$bin/continuum" -loadgen-bin "$bin/loadgen" -out "$RUNNER_TEMP/results/ssh-smoke" -tag ssh-smoke || { cat "$RUNNER_TEMP/results/ssh-smoke/"*.log; exit 1; }
-      - name: Steady-state counter batching A/B (same runner and resources)
+      - name: Million-timer scheduling microbenchmark
+        run: go test ./internal/reactor -run '^$' -bench '^BenchmarkPeriodicScheduler$' -benchtime=500ms -count=3 -benchmem
+      - name: Steady-state deadline bucket A/B (same runner and resources)
         shell: bash
         run: |
           set -euo pipefail
@@ -92,20 +94,20 @@ jobs:
           trial=0
           for mode in 0 1 1 0; do
             trial=$((trial+1))
-            out="$RUNNER_TEMP/results/counters-$trial-$mode"
+            out="$RUNNER_TEMP/results/timers-$trial-$mode"
             mkdir -p "$out"
             port=$((9600+trial*200))
-            echo "COUNTER TRIAL $trial batch=$mode"
+            echo "TIMER TRIAL $trial buckets=$mode"
             set +e
-            CONTINUUM_BATCH_COUNTERS="$mode" CONTINUUM_SHORT_READ=1 CONTINUUM_DYNAMIC_OUT=1 timeout --kill-after=5s 180s "$bin/bench" \
+            CONTINUUM_BUCKET_TIMERS="$mode" CONTINUUM_BATCH_COUNTERS=1 CONTINUUM_SHORT_READ=1 CONTINUUM_DYNAMIC_OUT=1 timeout --kill-after=5s 180s "$bin/bench" \
               -conns 100000 -rate 1 -payload 128 -duration 45s -warmup 10s \
               -upgrades 0 -connect-rate 4000 -reactors 2 -loadgen-shards 4 \
               -loadgen-epoll -defer-traffic -server-procs 2 -loadgen-procs 1 \
               -listen "127.0.0.1:$port" -admin "127.0.0.1:$((port+1))" -loadgen-admin "127.0.0.1:$((port+101))" \
-              -server-bin "$bin/continuum" -loadgen-bin "$bin/loadgen" -out "$out" -tag "counters-$trial" 2>&1 | tee "$out/console.log"
+              -server-bin "$bin/continuum" -loadgen-bin "$bin/loadgen" -out "$out" -tag "timers-$trial" 2>&1 | tee "$out/console.log"
             rc=${PIPESTATUS[0]}
             set -e
-            echo "COUNTER TRIAL $trial batch=$mode exit=$rc"
+            echo "TIMER TRIAL $trial buckets=$mode exit=$rc"
             if [[ "$rc" != 0 ]]; then failed=1; fi
             if [[ "$rc" == 124 || "$rc" == 137 ]]; then exit "$rc"; fi
           done

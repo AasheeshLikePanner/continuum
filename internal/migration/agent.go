@@ -28,10 +28,15 @@ type AgentOptions struct {
 	OnListener   func(*reactor.Acceptor)
 }
 
+// PREPARE decodes directly into the eventual reactor command. Until
+// irrevocable COMMIT, this slice owns every descriptor and performs no I/O.
 type preparedBatch struct {
-	states []session.State
-	fds    []int
-	bytes  int
+	entries []reactor.Adopted
+	bytes int
+}
+func (b *preparedBatch) close(){
+	for i:=range b.entries{b.entries[i].Close()}
+	b.entries=nil
 }
 
 // Agent validates prepared state, refuses all application I/O until COMMIT,
@@ -205,7 +210,7 @@ func (a *Agent) handlePrepare(ctrl *Control, tid uint64, payload []byte, fds []i
 		_ = a.sendPrepared(ctrl, tid, ResultReject, "empty transfer")
 		return nil
 	}
-	states := make([]session.State, 0, len(snaps))
+	entries := make([]reactor.Adopted, 0, len(snaps))
 	seen := make(map[uint64]struct{}, len(snaps))
 	var total int64
 	for i := range snaps {
@@ -222,13 +227,13 @@ func (a *Agent) handlePrepare(ctrl *Control, tid uint64, payload []byte, fds []i
 		}
 		seen[st.SessionID] = struct{}{}
 		total += int64(len(snaps[i]))
-		states = append(states, st)
+		entries = append(entries,reactor.Adopted{FD:fds[i],State:st})
 	}
 	if a.preparedBytes+total > a.opts.MaxPrepared {
 		CloseFDs(fds)
 		return a.sendPrepared(ctrl, tid, ResultBusy, "prepared byte budget exhausted")
 	}
-	a.prepared[tid] = &preparedBatch{states: states, fds: fds, bytes: int(total)}
+	a.prepared[tid] = &preparedBatch{entries:entries,bytes:int(total)}
 	a.preparedBytes += total
 	a.setView("prepared", tid)
 	return a.sendPrepared(ctrl, tid, ResultOK, "")
@@ -275,8 +280,8 @@ func (a *Agent) handleCommit(ctrl *Control, tid uint64) error {
 func (a *Agent) activate(b *preparedBatch) error {
 	n := len(a.opts.Reactors)
 	if n == 0 {
-		CloseFDs(b.fds)
-		return fmt.Errorf("agent: no reactors to adopt %d sessions", len(b.states))
+		n:=len(b.entries);b.close()
+		return fmt.Errorf("agent: no reactors to adopt %d sessions", n)
 	}
 	// A prepare batch came from exactly one old reactor. Install the whole
 	// batch into one new reactor chosen round-robin: one cross-thread command
@@ -287,11 +292,8 @@ func (a *Agent) activate(b *preparedBatch) error {
 }
 
 func (a *Agent) activateOn(b *preparedBatch,r *reactor.Reactor) error {
-	batch := make([]reactor.Adopted, len(b.states))
-	for i := range b.states {
-		batch[i] = reactor.Adopted{FD: b.fds[i], State: b.states[i]}
-	}
-	b.fds=nil // batch owns the descriptors, including on failure.
+	batch:=b.entries
+	b.entries=nil // the reactor command owns the descriptors, including on failure.
 	if err := r.Adopt(batch); err != nil {
 		// The reactor closed what it had adopted; close anything it did not.
 		for i := range batch {
@@ -301,7 +303,6 @@ func (a *Agent) activateOn(b *preparedBatch,r *reactor.Reactor) error {
 		}
 		return fmt.Errorf("agent: adopt batch: %w", err)
 	}
-	b.fds = nil
 	return nil
 }
 
@@ -311,7 +312,7 @@ func (a *Agent) handleAbort(ctrl *Control, tid uint64) {
 		return
 	}
 	if b, ok := a.prepared[tid]; ok {
-		CloseFDs(b.fds)
+		b.close()
 		delete(a.prepared, tid)
 		a.preparedBytes -= int64(b.bytes)
 	}
@@ -376,7 +377,7 @@ func (a *Agent) sendStatus(ctrl *Control, tid uint64, capability bool) error {
 
 func (a *Agent) closePrepared() {
 	for tid, b := range a.prepared {
-		CloseFDs(b.fds)
+		b.close()
 		delete(a.prepared, tid)
 	}
 	if a.listenerFD >= 0 {
@@ -407,6 +408,8 @@ func (a *Agent) handleCommitWave(ctrl *Control,tid uint64,payload []byte) error 
 	a.hasCommit=true
 	a.setView("activating-wave",tid)
 	started:=monoNow()
+	n:=0
+	if a.trace!=nil{for _,g:=range groups{n+=len(g.entries)}}
 	var wg sync.WaitGroup
 	errs:=make([]error,len(ids))
 	for i:=range ids{
@@ -414,7 +417,7 @@ func (a *Agent) handleCommitWave(ctrl *Control,tid uint64,payload []byte) error 
 		go func(i int){defer wg.Done();errs[i]=a.activateOn(groups[i],targets[i])}(i)
 	}
 	wg.Wait()
-	if a.trace!=nil{n:=0;for _,g:=range groups{n+=len(g.states)};a.trace.observe(n,0,0,monoNow()-started,0)}
+	if a.trace!=nil{a.trace.observe(n,0,0,monoNow()-started,0)}
 	var first error
 	for i,id:=range ids{
 		delete(a.prepared,id)

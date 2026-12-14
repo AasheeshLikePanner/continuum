@@ -233,6 +233,7 @@ type client struct {
 	endSeen        atomic.Bool
 	done           chan struct{}
 	writerDone     chan struct{}
+	readerDone     chan struct{}
 	stopSend       <-chan struct{}
 	closing        *atomic.Bool
 	finishOnce     sync.Once
@@ -522,7 +523,7 @@ func (d *driver) connectOne(idx int) *client {
 		stopSend:   d.stopSend,
 		closing:    d.closing,
 	}
-	if !d.cfg.Epoll {c.writerDone=make(chan struct{})}
+	if !d.cfg.Epoll {c.writerDone=make(chan struct{});c.readerDone=make(chan struct{})}
 	d.m.Attempted.Add(1)
 	src := parseSourceIPs(d.cfg.SourceIPs)
 	dialer := net.Dialer{Timeout: d.cfg.ConnectTimeout}
@@ -817,6 +818,7 @@ func (c *client) writeLoop() {
 }
 
 func (c *client) readLoop() {
+	defer close(c.readerDone)
 	defer func() {
 		if r := recover(); r != nil {
 			c.fail(fmt.Errorf("reader panic: %v", r))

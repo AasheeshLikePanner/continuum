@@ -23,7 +23,7 @@ func summarizeConnections(clients []*client)ConnectionProgress{
  // Only finalization passes a client slice. Admin statistics pass nil.
  for _,c:=range clients{
   q:=ConnectionProgress{Count:1}
-  if c!=nil{
+  if c!=nil && progressSafe(c){
    c.mu.Lock()
    q.MinSent=c.sent
    c.mu.Unlock()
@@ -34,4 +34,12 @@ func summarizeConnections(clients []*client)ConnectionProgress{
   p.Merge(q)
  }
  return p
+}
+
+func progressSafe(c *client)bool{
+ if c.ep!=nil{return c.ep.fd<0}
+ if c.readerDone==nil || c.writerDone==nil{return false}
+ select{case <-c.readerDone:default:return false}
+ select{case <-c.writerDone:default:return false}
+ return true
 }

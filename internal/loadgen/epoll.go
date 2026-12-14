@@ -4,7 +4,6 @@
 package loadgen
 
 import(
-	"container/heap"
 	"errors"
 	"fmt"
 	"net"

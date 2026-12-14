@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/aasheesh/continuum/internal/telemetry"
+	"github.com/aasheesh/continuum/internal/reactor"
 )
 
 type adminServer struct {
@@ -33,6 +34,7 @@ func (s *Server) startAdmin(retry bool) error {
 		if err == nil {
 			mux := http.NewServeMux()
 			mux.HandleFunc("/stats", s.handleStats)
+			mux.HandleFunc("/debug/socket-memory",s.handleSocketMemory)
 			mux.HandleFunc("/upgrade", s.handleUpgrade)
 			mux.HandleFunc("/drain", s.handleDrain)
 			mux.HandleFunc("/arm-traffic", func(w http.ResponseWriter, r *http.Request) {
@@ -124,4 +126,24 @@ func (s *Server) handleDrain(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = json.NewEncoder(w).Encode(map[string]any{"draining": true, "sessions": n})
+}
+
+// Diagnostics are explicit, bounded and not part of the regular stats path.
+// A timeout cannot stop network I/O or fabricate an empty successful sample.
+func(s *Server)handleSocketMemory(w http.ResponseWriter,req *http.Request){
+	if req.Method!=http.MethodGet{http.Error(w,"GET required",http.StatusMethodNotAllowed);return}
+	type result struct{Sample reactor.SocketMemorySample;Err error}
+	ch:=make(chan result,len(s.reactors))
+	for _,r:=range s.reactors{go func(r *reactor.Reactor){v,err:=r.SampleSocketMemory(req.Context(),64);ch<-result{v,err}}(r)}
+	samples:=make([]reactor.SocketMemorySample,0,len(s.reactors))
+	for range s.reactors{
+		select{
+		case <-req.Context().Done():return
+		case x:=<-ch:
+			if x.Err!=nil{http.Error(w,x.Err.Error(),http.StatusServiceUnavailable);return}
+			samples=append(samples,x.Sample)
+		}
+	}
+	w.Header().Set("Content-Type","application/json")
+	_ = json.NewEncoder(w).Encode(samples)
 }

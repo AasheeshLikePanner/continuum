@@ -76,7 +76,12 @@ sudo systemd-run --unit="$unit" --wait --pipe --uid="$(id -u)" --gid="$(id -g)" 
   -server-bin "$bin/continuum" -loadgen-bin "$bin/loadgen" -out "$out" -tag scale250k \
   > "$out/console.log" 2>&1 &
 runner=$!
+sample_tick=0
 while kill -0 "$runner" 2>/dev/null; do
+  sample_tick=$((sample_tick+1))
+  if (( sample_tick%10==0 )); then
+    (curl -fsS --max-time 1 http://127.0.0.1:9601/debug/socket-memory > "$out/socket-memory-$sample_tick.json" || true) &
+  fi
   available=$(awk '$1=="MemAvailable:"{print $2}' /proc/meminfo)
   tcp_pages=$(awk '$1=="TCP:"{for(i=2;i<NF;i++)if($i=="mem"){print $(i+1);exit}}' /proc/net/sockstat)
   ct_count=0

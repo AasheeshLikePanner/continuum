@@ -22,6 +22,7 @@ import (
 	"strconv"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -445,6 +446,7 @@ finish:
 type driver struct {
 	cfg  Config
 	m    *Metrics
+	sourceIPs []net.IP
 	wmu  sync.Mutex
 	lastWindow *telemetry.HistogramView
 	startTraffic <-chan struct{}
@@ -461,6 +463,8 @@ func (d *driver) requestStop() {
 }
 
 func (d *driver) establish(clients []*client) error {
+	d.sourceIPs=parseSourceIPs(d.cfg.SourceIPs)
+	if len(d.sourceIPs)!=len(d.cfg.SourceIPs){return errors.New("invalid source address")}
 	type job struct{ idx int }
 	jobs := make(chan job)
 	var wg sync.WaitGroup
@@ -528,10 +532,14 @@ func (d *driver) connectOne(idx int) *client {
 	}
 	if !d.cfg.Epoll {c.writerDone=make(chan struct{});c.readerDone=make(chan struct{})}
 	d.m.Attempted.Add(1)
-	src := parseSourceIPs(d.cfg.SourceIPs)
+	src := d.sourceIPs
 	dialer := net.Dialer{Timeout: d.cfg.ConnectTimeout}
 	if len(src) > 0 {
-		dialer.LocalAddr = &net.TCPAddr{IP: src[idx%len(src)]}
+		ip:=src[idx%len(src)]
+		dialer.LocalAddr = &net.TCPAddr{IP: ip}
+		// Defer ephemeral-port selection until connect, when the kernel
+		// knows the complete tuple. This avoids premature bind allocation.
+		if ip.To4()!=nil {dialer.Control=bindAddressNoPort}
 	}
 	t0 := time.Now()
 	conn, err := dialer.Dial("tcp", d.cfg.Addr)
@@ -658,6 +666,13 @@ func (d *driver) connectOne(idx int) *client {
 type countingReader struct{ r io.Reader }
 
 func (c *countingReader) Read(p []byte) (int, error) { return c.r.Read(p) }
+
+func bindAddressNoPort(network,address string,raw syscall.RawConn)error{
+	if network!="tcp4"{return nil}
+	var sockErr error
+	if err:=raw.Control(func(fd uintptr){sockErr=unix.SetsockoptInt(int(fd),unix.IPPROTO_IP,unix.IP_BIND_ADDRESS_NO_PORT,1)});err!=nil{return err}
+	return sockErr
+}
 
 func socketCookie(conn net.Conn) (uint64, error) {
 	tc, ok := conn.(*net.TCPConn)

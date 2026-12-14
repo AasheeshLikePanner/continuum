@@ -57,12 +57,23 @@ func(h *epTimers)Pop()any{a:=*h;n:=len(a)-1;e:=a[n];a[n]=nil;*h=a[:n];e.timerInd
 func takeTCPFD(conn net.Conn)(int,error){
 	tc,ok:=conn.(*net.TCPConn)
 	if !ok{return -1,errors.New("epoll: expected TCP")}
-	file,err:=tc.File()
+	// The Go socket is already nonblocking. Duplicate its descriptor
+	// directly under RawConn's lifetime guard, instead of File() creating
+	// a temporary descriptor and changing its blocking mode.
+	raw,err:=tc.SyscallConn()
 	if err!=nil{return -1,err}
-	fd,err:=unix.FcntlInt(file.Fd(),unix.F_DUPFD_CLOEXEC,0)
-	_ = file.Close()
-	if err!=nil{return -1,err}
-	if err=unix.SetNonblock(fd,true);err!=nil{unix.Close(fd);return -1,err}
+	fd:=-1
+	var dupErr error
+	if err=raw.Control(func(original uintptr){fd,dupErr=unix.FcntlInt(original,unix.F_DUPFD_CLOEXEC,0)});err!=nil{
+		if fd>=0{unix.Close(fd)}
+		return -1,err
+	}
+	if dupErr!=nil{return -1,dupErr}
+	flags,err:=unix.FcntlInt(uintptr(fd),unix.F_GETFL,0)
+	if err!=nil || flags&unix.O_NONBLOCK==0{
+		unix.Close(fd)
+		return -1,fmt.Errorf("adopted TCP descriptor is not nonblocking: %v",err)
+	}
 	if err=conn.Close();err!=nil{unix.Close(fd);return -1,err}
 	return fd,nil
 }

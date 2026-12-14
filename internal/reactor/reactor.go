@@ -127,6 +127,7 @@ const (
 	cmdBarrier
 	cmdView
 	cmdArmTraffic
+	cmdSocketMemory
 )
 
 type command struct {
@@ -373,6 +374,8 @@ func (r *Reactor) apply(c command) {
 	case cmdArmTraffic:
 		r.armTraffic()
 		close(c.reply)
+	case cmdSocketMemory:
+		c.reply <- r.sampleSocketMemory(c.n)
 	case cmdView:
 		c.reply <- View{ID: r.cfg.ID, Active: r.active.Load(), Ready: len(r.ready) - r.readyHead, Timers: len(r.timers)}
 	}

@@ -922,29 +922,32 @@ func (c *client) handleFrame(h cp.Header,payload []byte,readAt int64) bool {
 			return false
 		}
 		rec := c.inflight[idx]
-		newly := int64(idx + 1)
-		c.inflight = c.inflight[idx+1:]
-		c.ackedSeq = a.Sequence
-		c.ackedDigest = a.Digest
-		c.ackValid = true
-		c.mu.Unlock()
-
 		if rec.digest != a.Digest {
+			c.mu.Unlock()
 			c.m.AckDigestFails.Add(1)
 			c.fail(fmt.Errorf("%w: ack seq %d", cp.ErrDigest, a.Sequence))
 			return false
 		}
+		newly := int64(idx + 1)
+		window := c.m.windowAck.Load()
+		// A cumulative ACK completes every outstanding frame through its
+		// sequence, so count every frame's latency, including the oldest.
+		for _, acknowledged := range c.inflight[:idx+1] {
+			lat := readAt-acknowledged.intended
+			c.m.AckLatency.Observe(lat)
+			if window!=nil {window.Observe(lat)}
+			if acknowledged.sent==0 {c.m.AckSendTimeRace.Add(1)}else{
+				c.m.AckFromWrite.Observe(readAt-acknowledged.sent)
+			}
+		}
+		// Keep the allocated capacity instead of losing a slot on each ACK.
+		remaining := copy(c.inflight,c.inflight[idx+1:])
+		c.inflight = c.inflight[:remaining]
+		c.ackedSeq = a.Sequence
+		c.ackedDigest = a.Digest
+		c.ackValid = true
+		c.mu.Unlock()
 		c.m.ClientFramesAcked.Add(newly)
-		lat := readAt - rec.intended
-		c.m.AckLatency.Observe(lat)
-		if h := c.m.windowAck.Load(); h != nil {
-			h.Observe(lat)
-		}
-		if rec.sent == 0 {
-			c.m.AckSendTimeRace.Add(1)
-		} else {
-			c.m.AckFromWrite.Observe(readAt - rec.sent)
-		}
 		serverProc := a.AckMonoNs - a.RecvMonoNs
 		upstream := a.RecvMonoNs - rec.sent
 		downstream := readAt - a.AckMonoNs

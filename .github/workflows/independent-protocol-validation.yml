@@ -8,9 +8,9 @@ permissions:
 jobs:
   validate:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 12
     env:
-      GOMAXPROCS: "2"
+      GOMAXPROCS: "4"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -32,9 +32,11 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/results"
-          git worktree add --detach "$RUNNER_TEMP/base" a5759688fff93ec84d46fe1b180863fb45243095
+          git worktree add --detach "$RUNNER_TEMP/base" 932e7da830198215fee23958a128ecc742e70189
           failed=0
           for variant in base candidate; do
+            export CONTINUUM_MIGRATION_BATCH=64
+            if [[ "$variant" == candidate ]]; then export CONTINUUM_MIGRATION_BATCH=253; fi
             src="$GITHUB_WORKSPACE"
             port=9000
             if [[ "$variant" == base ]]; then
@@ -55,7 +57,7 @@ jobs:
             )
             # Capture profiles in the steady window, before the first upgrade.
             (
-              for ((i=0;i<100;i++)); do
+              for ((i=0;i<180;i++)); do
                 if grep -q 'measured window' "$out/console.log" 2>/dev/null; then
                   curl -fsS --max-time 10 "http://127.0.0.1:$admin/debug/pprof/profile?seconds=5" -o "$out/server-cpu.pprof" &
                   srvprof=$!
@@ -70,9 +72,9 @@ jobs:
             ) &
             profile_pid=$!
             set +e
-            /usr/bin/time -v -o "$out/time.txt" timeout --kill-after=5s 110s "$bin/bench" \
-              -conns 20000 -rate 1 -payload 128 -duration 30s -warmup 3s \
-              -upgrades 3 -connect-rate 4000 -reactors 2 -loadgen-shards 2 \
+            /usr/bin/time -v -o "$out/time.txt" timeout --kill-after=5s 180s "$bin/bench" \
+              -conns 100000 -rate 1 -payload 128 -duration 45s -warmup 5s \
+              -upgrades 3 -connect-rate 10000 -reactors 4 -loadgen-shards 4 \
               -listen "127.0.0.1:$port" -admin "127.0.0.1:$admin" -loadgen-admin "127.0.0.1:$lg" \
               -server-bin "$bin/continuum" -loadgen-bin "$bin/loadgen" \
               -out "$out" -tag "$variant" \

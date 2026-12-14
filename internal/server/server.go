@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -370,6 +371,16 @@ func (s *Server) upgrade() error {
 	if s.controlLn == nil {
 		return errors.New("no control listener")
 	}
+	// Retain the legacy 64-FD default for mixed-version upgrades.
+	// Larger batches are explicitly opt-in for compatible successor binaries.
+	batch := 64
+	if value := os.Getenv("CONTINUUM_MIGRATION_BATCH"); value != "" {
+		n, err := strconv.Atoi(value)
+		if err != nil || n < 1 || n > migration.MaxFDsPerMsg {
+			return fmt.Errorf("invalid CONTINUUM_MIGRATION_BATCH %q", value)
+		}
+		batch = n
+	}
 	token := make([]byte, 32)
 	if _, err := rand.Read(token); err != nil {
 		return err
@@ -420,7 +431,6 @@ func (s *Server) upgrade() error {
 		return fmt.Errorf("send join accept: %w", err)
 	}
 
-	batch := 64
 	co := migration.NewCoordinator(migration.Options{
 		Reactors:        s.reactors,
 		Stats:           s.stats,

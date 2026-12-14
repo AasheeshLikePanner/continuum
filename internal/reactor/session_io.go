@@ -112,7 +112,7 @@ func (r *Reactor) handleFrame(s *Session, h protocol.Header, payload []byte) err
 			return fmt.Errorf("protocol: welcome write failed")
 		}
 		now := monoNow()
-		phase := int64(s.SessionID % uint64(s.State.IntervalNanos))
+		phase := timerPhase(s.SessionID, s.State.IntervalNanos)
 		s.State.NextSendAt = now + phase
 		r.timers.update(s)
 		return nil
@@ -219,11 +219,9 @@ func (r *Reactor) generateData(s *Session, now int64) {
 	s.State.NextOut++
 	r.stats.Counters.ServerFrames.Add(1)
 
-	next := s.State.NextSendAt + int64(s.State.IntervalNanos)
-	if next <= now {
-		missed := (now-next)/int64(s.State.IntervalNanos) + 1
+	next, missed := advanceTimer(s.State.NextSendAt, now, int64(s.State.IntervalNanos))
+	if missed > 0 {
 		r.stats.Counters.MissedSchedules.Add(missed)
-		next = now + int64(s.State.IntervalNanos)
 	}
 	s.State.NextSendAt = next
 	r.timers.update(s)

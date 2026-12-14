@@ -25,7 +25,7 @@ const (
 	ControlVersion = 1
 	controlHeader  = 24
 	MaxRecord      = 1 << 20
-	MaxFDsPerMsg   = 64
+	MaxFDsPerMsg   = 253 // Linux SCM_MAX_FD
 	MaxTokenLen    = 64
 )
 
@@ -387,6 +387,9 @@ func DecodeJoinAccept(b []byte) (JoinAccept, error) {
 // record in descriptor order. Each snapshot carries its own checksum; the
 // record checksum covers the whole payload.
 func EncodePrepare(snapshots [][]byte) ([]byte, error) {
+	if len(snapshots) > MaxFDsPerMsg {
+		return nil, ErrFDCount
+	}
 	n := 4
 	for _, s := range snapshots {
 		n += 4 + len(s)

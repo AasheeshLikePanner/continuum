@@ -84,52 +84,86 @@ jobs:
             -server-bin "$bin/continuum" -loadgen-bin "$bin/loadgen" -out "$RUNNER_TEMP/results/ssh-smoke" -tag ssh-smoke || { cat "$RUNNER_TEMP/results/ssh-smoke/"*.log; exit 1; }
       - name: Million-timer scheduling microbenchmark
         run: go test ./internal/reactor -run '^$' -bench '^BenchmarkPeriodicScheduler$' -benchtime=500ms -count=3 -benchmem
-      - name: CPU-local reactor execution comparison
-        shell: bash
-        run: |
-          set -euo pipefail
-          bin="$RUNNER_TEMP/smoke-bin"
-          sudo prlimit --pid $$ --nofile=262144:262144
-          mapfile -t cpus < <(python3 -c 'import os; print(*sorted(os.sched_getaffinity(0)),sep=chr(10))')
-          if [[ "${#cpus[@]}" -lt 4 ]]; then echo "need four allowed CPUs"; exit 1; fi
-          sc="${cpus[0]},${cpus[1]}"
-          lc="${cpus[2]},${cpus[3]}"
-          failed=0
-          trial=0
-          for mode in unbound locked pinned pinned locked unbound; do
-            trial=$((trial+1))
-            out="$RUNNER_TEMP/results/thread-$trial-$mode"
-            mkdir -p "$out"
-            port=$((9600+trial*200))
-            admin=$((port+1))
-            echo "THREAD TRIAL $trial mode=$mode server=$sc clients=$lc"
-            set +e
-            CONTINUUM_REACTOR_THREAD="$mode" CONTINUUM_BUCKET_TIMERS=1 CONTINUUM_BATCH_COUNTERS=1 CONTINUUM_SHORT_READ=1 CONTINUUM_DYNAMIC_OUT=1 timeout --kill-after=5s 180s "$bin/bench" \
-              -conns 100000 -rate 1 -payload 128 -duration 45s -warmup 10s \
-              -upgrades 0 -connect-rate 4000 -reactors 2 -loadgen-shards 2 \
-              -loadgen-epoll -defer-traffic -server-procs 2 -loadgen-procs 1 \
-              -server-cpus "$sc" -loadgen-cpus "$lc" \
-              -listen "127.0.0.1:$port" -admin "127.0.0.1:$admin" -loadgen-admin "127.0.0.1:$((port+101))" \
-              -server-bin "$bin/continuum" -loadgen-bin "$bin/loadgen" -out "$out" -tag "thread-$trial" > "$out/console.log" 2>&1 &
-            runner=$!
-            while kill -0 "$runner" 2>/dev/null; do
-              printf '%s ' "$(date -Is)" >> "$out/thread-scheduling.jsonl"
-              curl -fsS --max-time 1 "http://127.0.0.1:$admin/debug/reactor-scheduling" >> "$out/thread-scheduling.jsonl" 2>/dev/null || true
-              printf '\n' >> "$out/thread-scheduling.jsonl"
-              sleep 2
-            done
-            wait "$runner"
-            rc=$?
-            set -e
-            cat "$out/console.log"
-            echo "THREAD TRIAL $trial mode=$mode exit=$rc"
-            if [[ "$rc" != 0 ]]; then failed=1; fi
-            if [[ "$rc" == 124 || "$rc" == 137 ]]; then exit "$rc"; fi
-          done
-          exit "$failed"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: independent-tcp-results
+          path: ${{ runner.temp }}/results
+          if-no-files-found: ignore
+
+  # A fresh VM per trial: previous 100K tests left connection-tracking state
+  # behind and contaminated later establishment attempts.
+  throughput:
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        mode: [unbound, pinned]
+        repeat: [1, 2]
+    env:
+      MODE: ${{ matrix.mode }}
+      REPEAT: ${{ matrix.repeat }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Fresh-host full-rate TCP test
+        shell: bash
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/bin"
+          out="$RUNNER_TEMP/results"
+          mkdir -p "$bin" "$out"
+          go build -o "$bin/continuum" ./cmd/continuum
+          go build -o "$bin/loadgen" ./cmd/loadgen
+          go build -o "$bin/bench" ./cmd/bench
+          sudo prlimit --pid $$ --nofile=262144:262144
+          mapfile -t cpus < <(python3 -c 'import os; print(*sorted(os.sched_getaffinity(0)),sep=chr(10))')
+          if [[ "${#cpus[@]}" -lt 4 ]]; then echo "four available CPUs required"; exit 1; fi
+          sc="${cpus[0]},${cpus[1]}"
+          lc="${cpus[2]},${cpus[3]}"
+          for f in /proc/net/sockstat /proc/net/netstat /proc/meminfo /proc/stat /proc/sys/net/netfilter/nf_conntrack_count /proc/sys/net/netfilter/nf_conntrack_max /proc/sys/net/ipv4/tcp_mem; do
+            if [[ -r "$f" ]]; then cat "$f" > "$out/before-$(basename "$f").txt"; fi
+          done
+          echo "mode=$MODE repeat=$REPEAT server=$sc clients=$lc"
+          if [[ -r /proc/sys/net/netfilter/nf_conntrack_count ]]; then
+            read -r ct < /proc/sys/net/netfilter/nf_conntrack_count
+            read -r ctmax < /proc/sys/net/netfilter/nf_conntrack_max
+            if (( ct+100000+4096>=ctmax )); then echo "insufficient conntrack headroom"; exit 1; fi
+          fi
+          set +e
+          CONTINUUM_REACTOR_THREAD="$MODE" CONTINUUM_BUCKET_TIMERS=1 CONTINUUM_BATCH_COUNTERS=1 CONTINUUM_SHORT_READ=1 CONTINUUM_DYNAMIC_OUT=1 timeout --kill-after=5s 180s "$bin/bench" \
+            -conns 100000 -rate 1 -payload 128 -duration 45s -warmup 10s \
+            -upgrades 0 -connect-rate 4000 -reactors 2 -loadgen-shards 2 \
+            -loadgen-epoll -defer-traffic -server-procs 2 -loadgen-procs 1 \
+            -server-cpus "$sc" -loadgen-cpus "$lc" \
+            -listen 127.0.0.1:9600 -admin 127.0.0.1:9601 -loadgen-admin 127.0.0.1:9701 \
+            -server-bin "$bin/continuum" -loadgen-bin "$bin/loadgen" -out "$out" -tag steady100k > "$out/console.log" 2>&1 &
+          runner=$!
+          while kill -0 "$runner" 2>/dev/null; do
+            printf '%s ' "$(date -Is)" >> "$out/resources.log"
+            awk '$1=="TCP:"{printf "%s ",$0}' /proc/net/sockstat >> "$out/resources.log"
+            if [[ -r /proc/sys/net/netfilter/nf_conntrack_count ]]; then printf 'conntrack=%s ' "$(cat /proc/sys/net/netfilter/nf_conntrack_count)" >> "$out/resources.log"; fi
+            printf '\n' >> "$out/resources.log"
+            (printf '%s ' "$(date -Is)"; curl -fsS --max-time 1 http://127.0.0.1:9601/debug/reactor-scheduling 2>/dev/null; printf '\n') >> "$out/thread-scheduling.jsonl"
+            sleep 2
+          done
+          wait "$runner"
+          rc=$?
+          set -e
+          cat "$out/console.log"
+          for f in /proc/net/sockstat /proc/net/netstat /proc/meminfo /proc/stat /proc/sys/net/netfilter/nf_conntrack_count; do
+            if [[ -r "$f" ]]; then cat "$f" > "$out/after-$(basename "$f").txt"; fi
+          done
+          exit "$rc"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: throughput-${{ matrix.mode }}-${{ matrix.repeat }}
           path: ${{ runner.temp }}/results
           if-no-files-found: ignore

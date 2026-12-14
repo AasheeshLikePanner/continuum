@@ -57,7 +57,7 @@ jobs:
             -upgrades 2 -connect-rate 2000 -reactors 2 -loadgen-shards 2 -loadgen-epoll \
             -listen 127.0.0.1:9200 -admin 127.0.0.1:9201 -loadgen-admin 127.0.0.1:9301 \
             -server-bin "$bin/continuum" -loadgen-bin "$bin/loadgen" -out "$out" -tag smoke
-      - name: Controlled short-read A/B at 50K active connections
+      - name: CPU placement comparison at 100K with identical workload
         shell: bash
         run: |
           set -euo pipefail
@@ -67,51 +67,47 @@ jobs:
           go build -o "$bin/loadgen" ./cmd/loadgen
           go build -o "$bin/bench" ./cmd/bench
           sudo prlimit --pid $$ --nofile=262144:262144
+          mapfile -t cpus < <(python3 -c 'import os; print(*sorted(os.sched_getaffinity(0)),sep=chr(10))')
+          if [[ "${#cpus[@]}" -lt 4 ]]; then echo "need four available CPUs"; exit 1; fi
+          server="${cpus[0]},${cpus[1]}"
+          clients="${cpus[2]},${cpus[3]}"
+          shared="$server,$clients"
+          echo "shared=$shared server=$server clients=$clients"
+          export CONTINUUM_SHORT_READ=1
           export CONTINUUM_MIGRATION_BATCH=253
-          export CONTINUUM_MIGRATION_WORKERS=4
+          export CONTINUUM_MIGRATION_WORKERS=2
           failed=0
           trial=0
-          for mode in drain short short drain; do
+          for mode in shared split split shared; do
             trial=$((trial+1))
             port=$((10000+200*trial))
-            upgrades=2
-            export CONTINUUM_SHORT_READ=0
-            if [[ "$mode" == short ]]; then export CONTINUUM_SHORT_READ=1; fi
             admin=$((port+1))
             lg=$((port+101))
             out="$RUNNER_TEMP/results/$trial-$mode"
             mkdir -p "$out"
-            (
-              for ((i=0;i<120;i++)); do
-                if grep -q 'measured window' "$out/console.log" 2>/dev/null; then
-                  curl -fsS --max-time 15 "http://127.0.0.1:$admin/debug/pprof/profile?seconds=5" -o "$out/server.pprof" &
-                  sp=$!
-                  curl -fsS --max-time 15 "http://127.0.0.1:$lg/debug/pprof/profile?seconds=5" -o "$out/loadgen.pprof" &
-                  lp=$!
-                  wait "$sp" || true
-                  wait "$lp" || true
-                  exit 0
-                fi
-                sleep .5
-              done
-            ) &
-            profiler=$!
+            sc="$shared"; lc="$shared"
+            if [[ "$mode" == split ]]; then sc="$server"; lc="$clients"; fi
+            echo "TRIAL $trial mode=$mode server=$sc loadgen=$lc"
+            for f in /proc/stat /proc/softirqs /proc/net/netstat /proc/net/snmp /proc/net/sockstat /proc/meminfo; do
+              cat "$f" > "$out/before-$(basename "$f").txt"
+            done
             set +e
             /usr/bin/time -v -o "$out/time.txt" timeout --kill-after=5s 180s "$bin/bench" \
-              -conns 50000 -rate 1 -payload 128 -duration 30s -warmup 5s -defer-traffic \
-              -upgrades "$upgrades" -connect-rate 2000 -reactors 4 -loadgen-shards 4 \
-              -server-procs 4 -loadgen-procs 1 -loadgen-epoll \
+              -conns 100000 -rate 1 -payload 128 -duration 45s -warmup 5s -defer-traffic \
+              -upgrades 3 -connect-rate 4000 -reactors 2 -loadgen-shards 2 \
+              -server-procs 2 -loadgen-procs 1 -loadgen-epoll \
+              -server-cpus "$sc" -loadgen-cpus "$lc" \
               -listen "127.0.0.1:$port" -admin "127.0.0.1:$admin" -loadgen-admin "127.0.0.1:$lg" \
-              -server-bin "$bin/continuum" -loadgen-bin "$bin/loadgen" -out "$out" -tag "$mode" \
+              -server-bin "$bin/continuum" -loadgen-bin "$bin/loadgen" \
+              -out "$out" -tag "$mode" \
               2>&1 | tee "$out/console.log"
             rc=${PIPESTATUS[0]}
             set -e
-            kill "$profiler" 2>/dev/null || true
-            echo "$mode benchmark exit status: $rc"
-            cat "$out/time.txt"
-            for profile in "$out/"*.pprof; do
-              if [[ -s "$profile" ]]; then go tool pprof -top -nodecount=20 "$profile" | tee "$profile.top.txt"; fi
+            for f in /proc/stat /proc/softirqs /proc/net/netstat /proc/net/snmp /proc/net/sockstat /proc/meminfo; do
+              cat "$f" > "$out/after-$(basename "$f").txt"
             done
+            echo "$mode trial $trial benchmark exit status: $rc"
+            cat "$out/time.txt"
             if [[ "$rc" != 0 ]]; then failed=1; fi
             if [[ "$rc" == 124 || "$rc" == 137 ]]; then exit "$rc"; fi
           done

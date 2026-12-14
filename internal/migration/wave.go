@@ -96,19 +96,32 @@ func(c *Coordinator)migrateWave(ctrl *Control,tid *uint64,peerPID int,peerBuild 
 		c.stats.Counters.MigrationAborts.Add(1)
 		return cause
 	}
-	for i,g:=range groups{
-		ids[i]=g.id
-		c.setPhase("preparing-wave",g.id,peerPID,peerBuild)
-		fds:=make([]int,len(g.prep))
-		snaps:=make([][]byte,len(g.prep))
-		total:=0
-		for j,p:=range g.prep{fds[j]=p.FD;snaps[j]=p.Snapshot;total+=len(p.Snapshot)}
-		payload,err:=EncodePrepare(snaps)
-		if err!=nil{return failPrepare(err)}
-		sent=i+1
-		if err:=ctrl.Send(MsgPrepare,g.id,payload,fds);err!=nil{return failPrepare(err)}
-		if err:=c.awaitPrepared(ctrl,g.id);err!=nil{return failPrepare(err)}
-		c.stats.Counters.MigrationBytes.Add(int64(total))
+	if c.opts.PipelinePrepare && len(groups)>1{
+		n,drained,err:=c.preparePipelined(ctrl,groups,ids,peerPID,peerBuild)
+		sent=n
+		if err!=nil{
+			if drained{return failPrepare(err)}
+			// A reply may be pending or untrusted. Do not restore or
+			// attempt COMMIT. The outer coordinator uses confirmed peer
+			// death before restoration, or preserves committed ownership.
+			c.stats.Counters.MigrationAborts.Add(1)
+			return err
+		}
+	}else{
+		for i,g:=range groups{
+			ids[i]=g.id
+			c.setPhase("preparing-wave",g.id,peerPID,peerBuild)
+			fds:=make([]int,len(g.prep))
+			snaps:=make([][]byte,len(g.prep))
+			total:=0
+			for j,p:=range g.prep{fds[j]=p.FD;snaps[j]=p.Snapshot;total+=len(p.Snapshot)}
+			payload,err:=EncodePrepare(snaps)
+			if err!=nil{return failPrepare(err)}
+			sent=i+1
+			if err:=ctrl.Send(MsgPrepare,g.id,payload,fds);err!=nil{return failPrepare(err)}
+			if err:=c.awaitPrepared(ctrl,g.id);err!=nil{return failPrepare(err)}
+			c.stats.Counters.MigrationBytes.Add(int64(total))
+		}
 	}
 	waveID:=*tid
 	*tid+=2
@@ -145,4 +158,37 @@ func(c *Coordinator)migrateWave(ctrl *Control,tid *uint64,peerPID int,peerBuild 
 	c.committed+=len(groups)
 	c.mu.Unlock()
 	return nil
+}
+
+// At most eight negotiated PREPARE records are outstanding. Each contains
+// its own SCM_RIGHTS record and checksum; the successor performs no I/O
+// before COMMIT_WAVE. Only a completely drained and validated response
+// stream permits immediate ABORT/restore on an explicit rejection.
+func(c *Coordinator)preparePipelined(ctrl *Control,groups []waveBatch,ids []uint64,peerPID int,peerBuild string)(sent int,drained bool,err error){
+	totals:=make([]int,len(groups))
+	for i,g:=range groups{
+		ids[i]=g.id
+		c.setPhase("preparing-wave",g.id,peerPID,peerBuild)
+		fds:=make([]int,len(g.prep));snaps:=make([][]byte,len(g.prep))
+		for j,p:=range g.prep{fds[j]=p.FD;snaps[j]=p.Snapshot;totals[i]+=len(p.Snapshot)}
+		payload,e:=EncodePrepare(snaps)
+		if e!=nil{return sent,false,e}
+		sent=i+1
+		if e=ctrl.Send(MsgPrepare,g.id,payload,fds);e!=nil{return sent,false,e}
+	}
+	var rejected error
+	for i,g:=range groups{
+		typ,id,payload,fds,e:=ctrl.Recv()
+		nfds:=len(fds);CloseFDs(fds)
+		if e!=nil{return sent,false,e}
+		if typ!=MsgPrepared || id!=g.id || nfds!=0{return sent,false,fmt.Errorf("migration: invalid pipelined PREPARED for %d",g.id)}
+		result,detail,e:=DecodeAck(payload)
+		if e!=nil{return sent,false,e}
+		if result!=ResultOK{
+			if rejected==nil{rejected=fmt.Errorf("migration: peer rejected prepare (%d): %s",result,detail)}
+		}else{
+			c.stats.Counters.MigrationBytes.Add(int64(totals[i]))
+		}
+	}
+	return sent,true,rejected
 }

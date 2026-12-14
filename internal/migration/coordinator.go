@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"os"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -46,12 +47,14 @@ type Options struct {
 	Stats        *telemetry.Server
 	BatchConns   int
 	Workers int
+	PipelinePrepare bool // bounded ordered PREPARE flight, no change to commit authority
 	BatchBytes   int
 	MaxOut       int
 	SnapshotVersion uint16
 }
 
 func NewCoordinator(opts Options) *Coordinator {
+	if os.Getenv("CONTINUUM_PIPELINE_PREPARE")=="1"{opts.PipelinePrepare=true}
 	if opts.Workers<1 {opts.Workers=1}
 	if opts.Workers>8 {opts.Workers=8}
 	if opts.BatchConns <= 0 || opts.BatchConns > MaxFDsPerMsg {

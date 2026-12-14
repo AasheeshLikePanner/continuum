@@ -14,6 +14,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"time"
 
@@ -127,8 +128,8 @@ func decodeRecord(b []byte) (record, error) {
 }
 
 // Control is one authenticated SOCK_SEQPACKET connection. Reads and writes are
-// serialized; the migration protocol is strictly request/response, so there can
-// be only one outstanding operation.
+// serialized. A bounded PREPARE wave may send several requests before
+// consuming their ordered responses. There is still exactly one reader.
 type Control struct {
 	uc *net.UnixConn
 
@@ -237,10 +238,16 @@ func parseRights(oob []byte) ([]int, error) {
 		closeFDs(fds)
 		return nil, ErrFDCount
 	}
-	for _, fd := range fds {
-		// ReadMsgUnix/NET sets MSG_CMSG_CLOEXEC on Linux. Set it again as
-		// defense-in-depth; a subsequent exec must never inherit these sockets.
-		_, _ = unix.FcntlInt(uintptr(fd), unix.F_SETFD, unix.FD_CLOEXEC)
+	// On Linux net.UnixConn.ReadMsgUnix passes MSG_CMSG_CLOEXEC to
+	// recvmsg, atomically marking every received descriptor close-on-exec.
+	// This helper only parses ancillary bytes obtained by that method.
+	// The optional comparison path retains the redundant fcntl per fd.
+	if runtime.GOOS!="linux" || os.Getenv("CONTINUUM_REDUNDANT_CLOEXEC")=="1"{
+		for _,fd:=range fds{
+			if _,err:=unix.FcntlInt(uintptr(fd),unix.F_SETFD,unix.FD_CLOEXEC);err!=nil{
+				closeFDs(fds);return nil,fmt.Errorf("received descriptor CLOEXEC: %w",err)
+			}
+		}
 	}
 	return fds, nil
 }

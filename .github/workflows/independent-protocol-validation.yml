@@ -52,7 +52,7 @@ jobs:
           go build -o "$bin/continuum" ./cmd/continuum
           go build -o "$bin/loadgen" ./cmd/loadgen
           go build -o "$bin/bench" ./cmd/bench
-          CONTINUUM_REACTOR_THREAD=locked CONTINUUM_BUCKET_TIMERS=1 CONTINUUM_BATCH_COUNTERS=1 CONTINUUM_DYNAMIC_OUT=1 CONTINUUM_SHORT_READ=1 CONTINUUM_MIGRATION_WORKERS=4 CONTINUUM_MIGRATION_BATCH=253 timeout --kill-after=5s 60s "$bin/bench" \
+          CONTINUUM_VERIFIER_BUCKETS=1 CONTINUUM_REACTOR_THREAD=locked CONTINUUM_BUCKET_TIMERS=1 CONTINUUM_BATCH_COUNTERS=1 CONTINUUM_DYNAMIC_OUT=1 CONTINUUM_SHORT_READ=1 CONTINUUM_MIGRATION_WORKERS=4 CONTINUUM_MIGRATION_BATCH=253 timeout --kill-after=5s 60s "$bin/bench" \
             -conns 2000 -rate 1 -payload 128 -duration 20s -warmup 3s -defer-traffic \
             -upgrades 2 -connect-rate 2000 -reactors 2 -loadgen-shards 2 -loadgen-epoll \
             -listen 127.0.0.1:9200 -admin 127.0.0.1:9201 -loadgen-admin 127.0.0.1:9301 \
@@ -77,13 +77,15 @@ jobs:
           ip="$(hostname -I | awk '{print $1}')"
           test -n "$ip"
           python3 -c 'import json,sys; print(json.dumps([{"host":"continuum-ssh-smoke","binary":sys.argv[1],"source_ips":[sys.argv[2]],"procs":1}]))' "$bin/loadgen" "$ip" > "$tmp/inventory.json"
-          CONTINUUM_BUCKET_TIMERS=1 CONTINUUM_BATCH_COUNTERS=1 CONTINUUM_SHORT_READ=1 CONTINUUM_DYNAMIC_OUT=1 CONTINUUM_MIGRATION_WORKERS=2 CONTINUUM_MIGRATION_BATCH=253 timeout --kill-after=5s 90s "$bin/bench" \
+          CONTINUUM_VERIFIER_BUCKETS=1 CONTINUUM_BUCKET_TIMERS=1 CONTINUUM_BATCH_COUNTERS=1 CONTINUUM_SHORT_READ=1 CONTINUUM_DYNAMIC_OUT=1 CONTINUUM_MIGRATION_WORKERS=2 CONTINUUM_MIGRATION_BATCH=253 timeout --kill-after=5s 90s "$bin/bench" \
             -conns 2000 -rate 1 -payload 128 -duration 20s -warmup 3s -upgrades 2 -connect-rate 2000 \
             -reactors 2 -loadgen-epoll -defer-traffic -remote-loadgens "$tmp/inventory.json" \
             -listen "$ip:9400" -admin 127.0.0.1:9401 -loadgen-admin 127.0.0.1:9501 \
             -server-bin "$bin/continuum" -loadgen-bin "$bin/loadgen" -out "$RUNNER_TEMP/results/ssh-smoke" -tag ssh-smoke || { cat "$RUNNER_TEMP/results/ssh-smoke/"*.log; exit 1; }
-      - name: Million-timer scheduling microbenchmark
-        run: go test ./internal/reactor -run '^$' -bench '^BenchmarkPeriodicScheduler$' -benchtime=500ms -count=3 -benchmem
+      - name: Server and verifier timer benchmarks
+        run: |
+          go test ./internal/reactor -run '^$' -bench '^BenchmarkPeriodicScheduler$' -benchtime=300ms -count=2 -benchmem
+          go test ./internal/loadgen -run '^$' -bench '^BenchmarkVerifierTimers$' -benchtime=300ms -count=2 -benchmem
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -101,7 +103,7 @@ jobs:
       fail-fast: false
       max-parallel: 2
       matrix:
-        mode: [unbound, pinned]
+        mode: [heap, buckets]
         repeat: [1, 2]
     env:
       MODE: ${{ matrix.mode }}
@@ -130,14 +132,15 @@ jobs:
           for f in /proc/net/sockstat /proc/net/netstat /proc/meminfo /proc/stat /proc/sys/net/netfilter/nf_conntrack_count /proc/sys/net/netfilter/nf_conntrack_max /proc/sys/net/ipv4/tcp_mem; do
             if [[ -r "$f" ]]; then cat "$f" > "$out/before-$(basename "$f").txt"; fi
           done
-          echo "mode=$MODE repeat=$REPEAT server=$sc clients=$lc"
+          verifier=0; if [[ "$MODE" == buckets ]]; then verifier=1; fi
+          echo "mode=$MODE repeat=$REPEAT server=$sc clients=$lc verifier_buckets=$verifier"
           if [[ -r /proc/sys/net/netfilter/nf_conntrack_count ]]; then
             read -r ct < /proc/sys/net/netfilter/nf_conntrack_count
             read -r ctmax < /proc/sys/net/netfilter/nf_conntrack_max
             if (( ct+100000+4096>=ctmax )); then echo "insufficient conntrack headroom"; exit 1; fi
           fi
           set +e
-          CONTINUUM_REACTOR_THREAD="$MODE" CONTINUUM_BUCKET_TIMERS=1 CONTINUUM_BATCH_COUNTERS=1 CONTINUUM_SHORT_READ=1 CONTINUUM_DYNAMIC_OUT=1 timeout --kill-after=5s 180s "$bin/bench" \
+          CONTINUUM_REACTOR_THREAD=unbound CONTINUUM_VERIFIER_BUCKETS="$verifier" CONTINUUM_BUCKET_TIMERS=1 CONTINUUM_BATCH_COUNTERS=1 CONTINUUM_SHORT_READ=1 CONTINUUM_DYNAMIC_OUT=1 timeout --kill-after=5s 180s "$bin/bench" \
             -conns 100000 -rate 1 -payload 128 -duration 45s -warmup 10s \
             -upgrades 0 -connect-rate 4000 -reactors 2 -loadgen-shards 2 \
             -loadgen-epoll -defer-traffic -server-procs 2 -loadgen-procs 1 \

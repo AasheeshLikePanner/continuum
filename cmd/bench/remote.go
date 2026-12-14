@@ -90,7 +90,7 @@ func (b *bench) startRemote(i int, localAdmin string, conns int) error {
  deadline:=b.cfg.duration+b.cfg.warmup+15*time.Minute
  args:=[]string{"timeout","--kill-after=5s",strconv.FormatInt(int64(deadline/time.Second),10),"env",
   "CONTINUUM_LOADGEN_EPOLL=1","CONTINUUM_DEFER_TRAFFIC=1","CONTINUUM_COORDINATED_DRAIN=1","CONTINUUM_REMOTE_CLOCK=1"}
- for _,key:=range []string{"CONTINUUM_SHORT_READ","CONTINUUM_DYNAMIC_OUT"}{if val,ok:=os.LookupEnv(key);ok{args=append(args,key+"="+val)}}
+ for _,key:=range []string{"CONTINUUM_SHORT_READ","CONTINUUM_DYNAMIC_OUT","CONTINUUM_VERIFIER_BUCKETS"}{if val,ok:=os.LookupEnv(key);ok{args=append(args,key+"="+val)}}
  if r.Procs>0{args=append(args,"GOMAXPROCS="+strconv.Itoa(r.Procs))}
  if r.CPUs!=""{args=append(args,"taskset","-c",r.CPUs)}
  args=append(args,r.Binary,"--conns",strconv.Itoa(conns),"--rate",strconv.FormatFloat(b.cfg.rate,'f',-1,64),

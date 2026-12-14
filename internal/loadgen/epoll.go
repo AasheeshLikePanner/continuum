@@ -22,6 +22,8 @@ type epClient struct{
 	owner *epLoop
 	fd int
 	timerIndex int
+	bucket *verifierBucket
+	prev,nextTimer *epClient
 	next int64
 	out,partial []byte
 	blocked,readQueued,writeQueued,endPending bool
@@ -37,6 +39,8 @@ type epLoop struct{
 	clients []*client
 	epfd int
 	timers epTimers
+	buckets verifierBuckets
+	bucketTimers bool
 	readReady,writeReady []*epClient
 	queued int
 	pendingData int
@@ -99,7 +103,7 @@ func(e *epClient)close(){
 	if e.fd<0{return}
 	if l:=e.owner;l!=nil{
 		_ = unix.EpollCtl(l.epfd,unix.EPOLL_CTL_DEL,e.fd,nil)
-		if e.timerIndex>=0{heap.Remove(&l.timers,e.timerIndex)}
+		l.removeTimer(e)
 		l.queued-=len(e.out)
 		if e.dataRemaining>0{l.pendingData--}
 	}
@@ -200,7 +204,7 @@ func(e *epClient)generate(now int64){
 		if err:=e.send(frame);err!=nil{c.m.WriteErrors.Add(1);c.fail(err);return}
 	}
 	e.next=next
-	if e.fd>=0{heap.Fix(&e.owner.timers,e.timerIndex)}
+	if e.fd>=0{e.owner.updateTimer(e)}
 }
 
 func(e *epClient)deliver(h cp.Header,p []byte)bool{
@@ -289,7 +293,7 @@ func(d *driver)runEpoll(clients []*client)(runErr error){
 	epfd,err:=unix.EpollCreate1(unix.EPOLL_CLOEXEC)
 	if err!=nil{d.finish(clients,d.closing,true);return err}
 	defer unix.Close(epfd)
-	l:=&epLoop{d:d,clients:clients,epfd:epfd,shortRead:os.Getenv("CONTINUUM_SHORT_READ")=="1",dynamicOut:os.Getenv("CONTINUUM_DYNAMIC_OUT")=="1",scratch:make([]byte,64<<10),payload:make([]byte,d.cfg.Payload),frame:make([]byte,0,cp.HeaderSize+d.cfg.Payload),ackFrame:make([]byte,0,cp.HeaderSize+32)}
+	l:=&epLoop{d:d,clients:clients,epfd:epfd,shortRead:os.Getenv("CONTINUUM_SHORT_READ")=="1",dynamicOut:os.Getenv("CONTINUUM_DYNAMIC_OUT")=="1",bucketTimers:os.Getenv("CONTINUUM_VERIFIER_BUCKETS")=="1",scratch:make([]byte,64<<10),payload:make([]byte,d.cfg.Payload),frame:make([]byte,0,cp.HeaderSize+d.cfg.Payload),ackFrame:make([]byte,0,cp.HeaderSize+32)}
 	defer func(){
 		for _,c:=range clients{
 			if c!=nil && c.ep!=nil && c.ep.fd>=0{
@@ -317,7 +321,7 @@ func(d *driver)runEpoll(clients []*client)(runErr error){
 			select{
 			case <-d.startTraffic:
 				armed=true;now:=monoNow()
-				for _,c:=range clients{if c.ep.fd>=0{c.ep.next=now+epPhase(c.session,int64(c.interval));heap.Push(&l.timers,c.ep)}}
+				for _,c:=range clients{if c.ep.fd>=0{c.ep.next=now+epPhase(c.session,int64(c.interval));l.updateTimer(c.ep)}}
 			default:
 			}
 		}
@@ -336,11 +340,15 @@ func(d *driver)runEpoll(clients []*client)(runErr error){
 		if ready && time.Now().After(endDeadline){return errors.New("epoll END deadline")}
 		if armed && !stopping{
 			limit:=time.Now().Add(time.Millisecond)
-			for n:=0;n<256 && len(l.timers)>0;n++{
-				now:=monoNow()
-				if l.timers[0].next>now || (n%8==0 && !time.Now().Before(limit)){break}
-				e:=l.timers[0]
-				if e.fd>=0{e.generate(now)}else{heap.Remove(&l.timers,0)}
+			now:=monoNow()
+			for n:=0;n<256;n++{
+				if n%8==0{
+					if !time.Now().Before(limit){break}
+					now=monoNow()
+				}
+				e:=l.dueTimer(now)
+				if e==nil{break}
+				if e.fd>=0{e.generate(now)}else{l.removeTimer(e)}
 			}
 		}
 		// Bound each phase independently; pending work is not discarded.
@@ -350,8 +358,8 @@ func(d *driver)runEpoll(clients []*client)(runErr error){
 		if eventHead==eventEnd{
 			timeout:=5
 			if len(l.readReady)>0 || len(l.writeReady)>0{timeout=0}
-			if !stopping && len(l.timers)>0{
-				delta:=l.timers[0].next-monoNow()
+			if deadline,ok:=l.timerDeadline();!stopping&&ok{
+				delta:=deadline-monoNow()
 				if delta<=0{timeout=0}else{timeout=min(timeout,int((delta+999999)/1000000))}
 			}
 			n,err:=unix.EpollWait(epfd,events[:],timeout)

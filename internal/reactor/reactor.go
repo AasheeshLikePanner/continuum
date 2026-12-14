@@ -48,6 +48,7 @@ type Config struct {
 	BucketTimers bool // opt-in bounded 1ms deadline buckets
 	IndexedSessions bool // direct token-slot lookup with dense active iteration
 	CombineDueData bool // ACK and already-due DATA share one TCP write
+	SnapshotArena bool // bounded batch-local snapshot backing storage
 }
 
 func (c *Config) defaults() {
@@ -179,6 +180,7 @@ func New(cfg Config, stats *telemetry.Server) (*Reactor, error) {
 	cfg.BucketTimers=cfg.BucketTimers||os.Getenv("CONTINUUM_BUCKET_TIMERS")=="1"
 	cfg.IndexedSessions=cfg.IndexedSessions||os.Getenv("CONTINUUM_INDEXED_SESSIONS")=="1"
 	cfg.CombineDueData=cfg.CombineDueData||os.Getenv("CONTINUUM_COMBINE_DUE_DATA")=="1"
+	cfg.SnapshotArena=cfg.SnapshotArena||os.Getenv("CONTINUUM_SNAPSHOT_ARENA")=="1"
 	epfd, err := unix.EpollCreate1(unix.EPOLL_CLOEXEC)
 	if err != nil {
 		return nil, fmt.Errorf("reactor %d: epoll_create1: %w", cfg.ID, err)

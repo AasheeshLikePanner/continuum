@@ -99,11 +99,18 @@ func (s *State) SetFlag(f Flags, on bool) {
 // Encode serializes the state into a self-validating snapshot. The returned
 // slice is newly allocated; callers may hand ownership to the migration layer.
 func (s *State) Encode(maxPartial, maxOut int) ([]byte, error) {
-	if len(s.Partial) > maxPartial || len(s.Out) > maxOut {
-		return nil, ErrSnapshotBounds
-	}
-	total := FixedSize + len(s.Partial) + len(s.Out)
-	b := make([]byte, total)
+	return s.AppendSnapshot(nil,maxPartial,maxOut)
+}
+
+// AppendSnapshot writes exactly the existing checksummed snapshot format.
+// The caller retains ownership of dst, including its prefix. Snapshot
+// views stay valid when a later append grows the backing allocation.
+func (s *State) AppendSnapshot(dst []byte,maxPartial,maxOut int)([]byte,error){
+	if len(s.Partial)>maxPartial||len(s.Out)>maxOut{return dst,ErrSnapshotBounds}
+	total:=FixedSize+len(s.Partial)+len(s.Out)
+	start:=len(dst)
+	dst=append(dst,make([]byte,total)...)
+	b:=dst[start:]
 	binary.LittleEndian.PutUint16(b[0:2], snapshotMagic)
 	binary.LittleEndian.PutUint16(b[2:4], SnapshotVersion)
 	binary.LittleEndian.PutUint16(b[4:6], s.ProtocolVersion)
@@ -129,7 +136,7 @@ func (s *State) Encode(maxPartial, maxOut int) ([]byte, error) {
 	copy(b[off:], s.Out)
 	off += len(s.Out)
 	binary.LittleEndian.PutUint32(b[off:off+4], crc32.Checksum(b[:off], crcTable))
-	return b, nil
+	return dst, nil
 }
 
 // Decode validates a snapshot fully before returning any state. Limits are

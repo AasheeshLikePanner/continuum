@@ -445,6 +445,8 @@ func (r *Reactor) quiesce(n, maxBytes int) quiesceResult {
 	}
 	res.prepared = make([]Prepared,0,min(n,r.sessions.len()))
 	used := 0
+	var arena []byte
+	if r.cfg.SnapshotArena{arena=make([]byte,0,min(max(0,maxBytes),min(n,r.sessions.len())*session.FixedSize))}
 	for slot, s := range r.sessions.each {
 		if n <= 0 {
 			break
@@ -455,14 +457,17 @@ func (r *Reactor) quiesce(n, maxBytes int) quiesceResult {
 		// No application I/O can execute on this session while the
 		// owning reactor snapshots it. Include that time in handoff.
 		quiesceStart:=monoNow()
-		snap, err := s.State.Encode(protocol.MaxFrame, r.cfg.MaxOut)
-		if err != nil {
-			r.stats.Counters.ProtocolErrors.Add(1)
-			continue
-		}
-		if len(res.prepared) > 0 && used+len(snap) > maxBytes {
-			break
-		}
+		size:=session.FixedSize+len(s.State.Partial)+len(s.State.Out)
+		if len(s.State.Partial)>protocol.MaxFrame||len(s.State.Out)>r.cfg.MaxOut{r.stats.Counters.ProtocolErrors.Add(1);continue}
+		if len(res.prepared)>0 && used+size>maxBytes{break}
+		var snap []byte
+		var err error
+		if r.cfg.SnapshotArena{
+			start:=len(arena)
+			arena,err=s.State.AppendSnapshot(arena,protocol.MaxFrame,r.cfg.MaxOut)
+			if err==nil{snap=arena[start:len(arena):len(arena)]}
+		}else{snap,err=s.State.Encode(protocol.MaxFrame,r.cfg.MaxOut)}
+		if err!=nil{r.stats.Counters.ProtocolErrors.Add(1);continue}
 		// Explicitly remove from epoll before the fd leaves this reactor.
 		_ = unix.EpollCtl(r.epfd, unix.EPOLL_CTL_DEL, s.fd, nil)
 		r.removeTimer(s)

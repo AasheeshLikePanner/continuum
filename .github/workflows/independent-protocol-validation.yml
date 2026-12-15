@@ -28,7 +28,7 @@ jobs:
           python3 -m unittest discover -s scripts -p test_accept_million.py
       - name: Protocol benchmarks
         run: |
-          go test ./internal/protocol -run '^$' -bench BenchmarkDirectDataFrame -benchmem -benchtime=300ms -count=3
+          go test ./internal/protocol -run '^$' -bench 'Benchmark(DirectDataFrame|FusedDataFrame128)$' -benchmem -benchtime=300ms -count=3
           go test ./internal/migration -run '^$' -bench BenchmarkReusableControlRecord -benchmem -benchtime=300ms -count=3
       - name: Inspect runner limits
         run: |
@@ -54,7 +54,7 @@ jobs:
           go build -o "$bin/loadgen" ./cmd/loadgen
           go build -o "$bin/bench" ./cmd/bench
           CONTINUUM_SNAPSHOT_ARENA=1 CONTINUUM_COMBINE_DUE_DATA=1 CONTINUUM_PIPELINE_PREPARE=1 CONTINUUM_INDEXED_SESSIONS=1 CONTINUUM_VERIFIER_BUCKETS=1 CONTINUUM_REACTOR_THREAD=locked CONTINUUM_BUCKET_TIMERS=1 CONTINUUM_BATCH_COUNTERS=1 CONTINUUM_DYNAMIC_OUT=1 CONTINUUM_SHORT_READ=1 CONTINUUM_MIGRATION_WORKERS=4 CONTINUUM_MIGRATION_BATCH=253 timeout --kill-after=5s 60s "$bin/bench" \
-            -window-progress -conns 2000 -rate 1 -payload 128 -duration 20s -warmup 3s -defer-traffic \
+            -window-progress -conns 2000 -rate 1 -payload 128 -duration 10s -warmup 3s -defer-traffic \
             -upgrades 2 -connect-rate 2000 -reactors 2 -loadgen-shards 2 -loadgen-epoll \
             -listen 127.0.0.1:9200 -admin 127.0.0.1:9201 -loadgen-admin 127.0.0.1:9301 \
             -server-bin "$bin/continuum" -loadgen-bin "$bin/loadgen" -out "$out" -tag smoke

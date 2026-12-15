@@ -265,6 +265,10 @@ func fatalf(format string, args ...any) {
 }
 
 func (b *bench) run() error {
+	lead, gap, err := upgradeSchedule(b.cfg.duration, b.cfg.upgrades)
+	if err != nil {
+		return err
+	}
 	if err := os.MkdirAll(b.outDir, 0o755); err != nil {
 		return err
 	}
@@ -326,14 +330,7 @@ func (b *bench) run() error {
 	measureStart := time.Now()
 	b.samples = append(b.samples, sample{T: measureStart, Sent: initial.Sent, Acked: initial.Acked, Received: initial.Received})
 	measureEnd := measureStart.Add(b.cfg.duration)
-	upgradeStart := measureStart.Add(10 * time.Second)
-	gap := (b.cfg.duration - 10*time.Second - 30*time.Second) / time.Duration(maxInt(1, b.cfg.upgrades))
-	if b.cfg.upgrades == 0 {
-		gap = 0
-	}
-	if gap < 3*time.Second {
-		gap = 3 * time.Second
-	}
+	upgradeStart := measureStart.Add(lead)
 	fmt.Printf("bench: measured window %.1fs, %d upgrades every %s from %s\n",
 		b.cfg.duration.Seconds(), b.cfg.upgrades, gap, upgradeStart.Format("15:04:05"))
 

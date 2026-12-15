@@ -39,7 +39,20 @@ func AppendDataFrame(dst []byte, sessionID, seq uint64, dir uint8, n int, d uint
 	dst = dst[:offset+HeaderSize+n]
 	h := dst[offset:offset+HeaderSize]
 	p := dst[offset+HeaderSize:]
-	FillPayload(p, sessionID, dir, seq)
+	// Generate each deterministic byte and fold it into the rolling digest
+	// before moving on. CRC32C still covers the complete payload.
+	d = (d ^ seq) * fnvPrime
+	x := sessionID ^ (uint64(dir) << 56) ^ (seq * 0x9e3779b97f4a7c15)
+	for i := range p {
+		x += 0x9e3779b97f4a7c15
+		z := x
+		z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9
+		z = (z ^ (z >> 27)) * 0x94d049bb133111eb
+		z ^= z >> 31
+		c := byte(z >> 24)
+		p[i] = c
+		d = (d ^ uint64(c)) * fnvPrime
+	}
 	binary.LittleEndian.PutUint16(h[0:2], Magic)
 	h[2] = Version
 	h[3] = TypeData
@@ -49,5 +62,5 @@ func AppendDataFrame(dst []byte, sessionID, seq uint64, dir uint8, n int, d uint
 	binary.LittleEndian.PutUint32(h[8:12], crc32.Checksum(p, crcTable))
 	binary.LittleEndian.PutUint64(h[12:20], sessionID)
 	binary.LittleEndian.PutUint64(h[20:28], seq)
-	return dst, DigestStep(d, seq, p), true
+	return dst, d, true
 }

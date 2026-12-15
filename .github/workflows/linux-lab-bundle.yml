@@ -2,7 +2,7 @@ name: Linux reproducible lab bundle
 on:
   push:
     branches: [perf/independent-protocol-audit]
-    paths: [.github/workflows/linux-lab-bundle.yml, internal/migration/**, internal/reactor/**, internal/session/**]
+    paths: [.github/workflows/linux-lab-bundle.yml, internal/migration/**, internal/reactor/**, internal/session/**, internal/protocol/**, cmd/bench/**]
   workflow_dispatch:
 permissions:
   contents: read

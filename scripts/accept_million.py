@@ -40,6 +40,7 @@ print(json.dumps({
  "ports":[int(x) for x in read("/proc/sys/net/ipv4/ip_local_port_range").split()],
  "reserved":read("/proc/sys/net/ipv4/ip_local_reserved_ports"),
  "nofile":resource.getrlimit(resource.RLIMIT_NOFILE),"nr_open":integer("/proc/sys/fs/nr_open"),
+ "file_max":integer("/proc/sys/fs/file-max"),"file_allocated":int(read("/proc/sys/fs/file-nr").split()[0]),
  "cgroup_v2":pathlib.Path("/sys/fs/cgroup/cgroup.controllers").is_file(),
  "user_systemd":subprocess.run(["systemctl","--user","show-environment"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode==0,
  "ips":ips,"sha256":sha(sys.argv[1])
@@ -67,6 +68,11 @@ def slots(p):
 def host_guard(p, conns, cap, reserve, name):
     if not p["boot_id"] or not p["cgroup_v2"] or not p["user_systemd"]:
         fail(f"{name}: dedicated Linux cgroup v2 user service required")
+    # File descriptions are distinct from RAM and per-process descriptor limits.
+    # SCM_RIGHTS duplicates references to existing descriptions, so reserve
+    # headroom for controls and unrelated files, not another million sockets.
+    if p["file_max"] is None or p["file_allocated"] + conns + max(4096, conns//20) > p["file_max"]:
+        fail(f"{name}: insufficient system-wide file-handle headroom")
     if p["available"] < cap+reserve:
         fail(f"{name}: available memory below cap + reserve")
     # Conservative planning floor, not a claimed measured requirement.

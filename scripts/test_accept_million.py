@@ -1,11 +1,18 @@
 import unittest
 from accept_million import cpuset,slots,host_guard,plan,GIB,N
 def fake(boot,ips):
-    return dict(boot_id=boot,cpus=list(range(32)),available=64*GIB,page_size=4096,tcp_pages=100,tcp_high=5000000,ct_count=50,ct_max=3000000,ports=[10000,59999],reserved="",nofile=[2000000,2000000],nr_open=2000000,cgroup_v2=True,user_systemd=True,ips=ips,sha256="abc")
+    return dict(boot_id=boot,cpus=list(range(32)),available=64*GIB,page_size=4096,tcp_pages=100,tcp_high=5000000,ct_count=50,ct_max=3000000,ports=[10000,59999],reserved="",nofile=[2000000,2000000],nr_open=2000000,file_max=3000000,file_allocated=100,cgroup_v2=True,user_systemd=True,ips=ips,sha256="abc")
 class Preflight(unittest.TestCase):
     def test_port_capacity(self):
         self.assertEqual(cpuset("0-2,5"),{0,1,2,5})
         p=fake("x",[]);p["ports"]=[10,20];p["reserved"]="9-12,20";self.assertEqual(slots(p),7)
+    def test_global_file_handle_guard(self):
+        p=fake("x",[]);p["file_max"]=606476
+        with self.assertRaisesRegex(ValueError,"system-wide file-handle"):
+            host_guard(p,N,24*GIB,8*GIB,"server")
+        p["file_max"]=1100000;p["file_allocated"]=60000
+        with self.assertRaisesRegex(ValueError,"system-wide file-handle"):
+            host_guard(p,N,24*GIB,8*GIB,"server")
     def test_memory_guard(self):
         p=fake("x",[]);p["available"]=10*GIB
         with self.assertRaises(ValueError): host_guard(p,N,24*GIB,8*GIB,"server")

@@ -104,6 +104,28 @@ allocation-heavy epoll verifier path and fixed client-side capacity; lifted the
 500K server-only direction from 207K to 367K DATA/s. Committed after
 `go vet ./...` and `go test ./...` passed.
 
+## Research notes (2026-12-16)
+
+- LWN, "io_uring: multishot recv" — https://lwn.net/Articles/899498/ —
+  multishot receive with provided buffers reported ~6-8% QPS improvement over
+  a range of loads in a small network benchmark. Relevant but not a
+  step-change for 156-byte frames, and it requires a provided-buffer pool plus
+  descriptor re-registration after every process handoff.
+- "High-Performance DBMSs with io_uring: When and How to use it" —
+  https://arxiv.org/pdf/2512.04859 — multishot receive carries per-message
+  overhead; zero-copy receive only pays off above roughly 1 KiB, and
+  single-shot can beat multishot for larger messages. Our 128-byte payload is
+  in the per-message-overhead-dominated range, so io_uring receive is not
+  expected to deliver the 2-4x syscall-cost reduction needed for 1M.
+- Local cross-socket io_uring send experiment
+  (docs/cross-socket-send-experiment.md) cut submission calls ~63x but gave no
+  consistent per-frame CPU win at 156 bytes, consistent with the above.
+- Implication: keep the epoll reactor as baseline. The larger levers are
+  removing server/verifier CPU oversubscription (dedicated verifier hosts or
+  fewer busy loops per host, measured on a fresh host) and measuring actual
+  kernel socket memory at 250K-500K (`SO_MEMINFO`, slabinfo, cgroup) before
+  judging feasibility of the ~4 GiB objective.
+
 ## Open bottleneck and next architectural work
 
 1. **CPU per DATA across server+verifier is the 500K→1M wall** on one 16-core

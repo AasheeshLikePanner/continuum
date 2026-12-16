@@ -270,6 +270,92 @@ shard to one CPU removes scheduler slack and prevents rebalancing when that
 CPU is interrupted by host activity. Reverted; do not retry without a
 dedicated host.
 
+## 2026-12-16 ACK+DATA coalescing on a shared slot grid — 250K passes all gates
+
+### Design (commit 425642f)
+
+Root cause of the late-run collapse was per-frame kernel cost: every app frame
+paid one write + one segment, and when a verifier shard fell behind (desktop
+process, migration spike), queued frames grew socket memory ~10x and the
+system locked into a saturated equilibrium at 14-15/16 cores.
+
+Fix: align the two directions on one absolute slot grid and merge each side's
+app ACK with its own due DATA frame into a single TCP write.
+
+- `internal/protocol/phase.go`: `TimerPhase(id, interval)` uses the same
+  splitmix64 hash on session ID for both server and verifier, with a fixed
+  2 ms lead split evenly between directions (even IDs +2 ms, odd IDs -2 ms).
+  `AlignSlot(now, phase, interval)` snaps to the next timestamp congruent to
+  phase mod interval over CLOCK_MONOTONIC, so both processes derive identical
+  absolute slots regardless of when each armed.
+- `internal/reactor`: `armTraffic` uses `alignSlot(timerPhase(...))`.
+  `flushAck` defers a pending ACK (leaves `FlagPendingAck` set) when
+  `canDeferAck` holds: next own DATA slot is 0..15 ms ahead, slot timer armed,
+  not draining/blocked/migrated/queued, queued budget OK. `generateData`
+  prepends the encoded ACK frame (AckMonoNs = now, RecvMonoNs = lastRecvAt) to
+  the DATA frame and sends both in one `sendFrame`; clears the flag, counts
+  acks_sent/server_frames/combined_writes, advances the slot. Frame buffer
+  capacity raised by 60 bytes for ACK+DATA. Failure paths flush the pending
+  ACK after advancing the slot.
+- `internal/loadgen/epoll.go`: `deliver` marks DATA frames so `send` may defer
+  the generated ACK into `epClient.pendingAck` when `canDeferAck` holds
+  (armed, not stopping, no queued output, next own DATA due 0..15 ms ahead).
+  `generate` prepends pending ACK bytes to the DATA frame in one write.
+  `consume` flushes pending+batch without reordering; `finishWrite` flushes
+  pending ACK before half-close; stop-send drains all pending ACKs;
+  `epPhase` now returns `protocol.TimerPhase` and arming uses `AlignSlot`.
+
+### Results
+
+`c250k-mig0` (250K conns, 40 s, 0 upgrades, 8 reactor procs CPUs 0-7, 8 epoll
+verifier shards CPUs 8-15): **all gates pass**. ACK p99 **5.00 ms** (was
+1000 ms bucket), steady combined 499,947 msgs/s, client acked 250,024/s and
+server received 250,023/s (100% offered), in-window delivery 39/39/39,
+max_recv_gap 1.0097 s, server RSS 152.8 MiB, 0 violations, 0 protocol closes.
+
+Host/network profile vs pre-change baseline:
+
+| Metric | Baseline healthy | New healthy |
+|---|---:|---:|
+| host busy cores of 16 | 10.16 | 6.92 |
+| /proc/stat system % | 23.2 | 16.2 |
+| softirq % | 35.4 | 22.3 |
+| InSegs / OutSegs per s | 1,978,826 | 1,408,390 |
+| RetransSegs per s | 55 | 1.4 |
+| TCP.mem pages | 20,435 | 9,653 |
+
+Late-run window (25-50 s) stayed at busy 7.08 cores, sys 13.9%, soft 25.3%,
+InSegs 1.59M/s, TCP.mem 10,640 pages: the collapse into saturated equilibrium
+no longer occurs in this run.
+
+`c250k-mig1` (250K, 40 s, 1 live upgrade): handoff p99 **15.00 ms** (max
+within gate), retention 100.2%, RSS 151.8 MiB, 0 violations, 0 protocol
+closes, all migration/correctness gates pass. The migration itself (25.8-27 s)
+recovered within ~1.2 s at busy ~7 cores. But at t=48.3 s a desktop process
+(msedge, 0.37→0.52 cores) spiked for ~1.3 s: host busy jumped 6.98→10.31→
+15.13, sys 13.5→40.8%, soft 25.5→42.9%, TCP.mem 10,634→35,978→248,714 pages,
+InSegs rose 1.59M→1.81M/s as deferral coalescing broke under backlog
+(TimerPhase window missed once timers run late), and the system stayed in the
+saturated equilibrium (cont 2.5→4.0, loadgen 2.7→4.3 cores). Result: ACK p99
+1000 ms bucket, client ACK / server delivery 244,103/s (97.6%), failing.
+
+Degraded-equilibrium counters (mig1 30-46 s → 49-56 s): DelayedACKs 251K →
+173K, TCPRcvCoalesce 163K → 254K, TCPHPHits 514K → 326K, TCPHPAcks 951K →
+982K; pure ACKs near zero in both (64 → 294/s). The residual degradation is
+queue-regime cost plus lost coalescing when a shard falls behind.
+
+### Next
+
+- Make coalescing/backlog recovery robust to shard lateness so a transient
+  desktop/migration spike cannot leave a permanent backlog: keep ACK+DATA
+  combined when timers are late, bound per-connection queued frames, and give
+  the falling-behind shard a catch-up path (e.g. larger event/read budget
+  while backlog exists). Then re-run mig1 and advance to 500K/750K/1M.
+- On a dedicated server/verifier pair (no desktop msedge), the no-collapse
+  profile of c250k-mig0 should hold through upgrades.
+- `c250k-mig1` was preceded immediately by no other 250K run; conntrack and
+  TIME_WAIT were clean (script gate), so the spike is genuinely host load.
+
 ## Research notes (2026-12-16)
 
 - LWN, "io_uring: multishot recv" — https://lwn.net/Articles/899498/ —

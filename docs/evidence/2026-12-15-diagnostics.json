@@ -1,0 +1,2008 @@
+{
+  "description": "Extracted from original December 15 diagnostic archives; not canonical acceptance. Report summaries, all gates and per-upgrade observations copied verbatim from JSON, with additional experiment scripts and measurements. Paths in archived scripts are historical, not portable. Baseline short run had a scheduling defect; do not compare it as a successful migration baseline.",
+  "fused_revision": "1e1d7aee3650f63a1d27962544aae49340add8fc",
+  "host_limits": {
+    "hard_nofile": 16384,
+    "fs_file_max": 606476,
+    "memory_max_bytes": 4294967296,
+    "cpu_quota_cores": 4
+  },
+  "runs": [
+    {
+      "source": "continuum-dec15/baseline/baseline-report.json",
+      "config": {
+        "connect_rate": 3000,
+        "conns": 6000,
+        "defer_traffic": true,
+        "duration": "10s",
+        "interval": "1s",
+        "loadgen_cpus": "2,3",
+        "loadgen_epoll": true,
+        "loadgen_procs": 1,
+        "loadgen_shards": 2,
+        "measure_start": "2026-12-15T16:14:47.57776632Z",
+        "million_acceptance": false,
+        "payload": 128,
+        "rate": 1,
+        "reactors": 2,
+        "remote_loadgens": null,
+        "server_cpus": "0,1",
+        "server_procs": 2,
+        "source_ips_by_shard": [
+          [
+            "127.64.0.1"
+          ],
+          [
+            "127.64.0.2"
+          ]
+        ],
+        "upgrades": 2,
+        "warmup": "2s",
+        "window_progress": true
+      },
+      "started_at": "2026-12-15T16:14:44.150858137Z",
+      "ended_at": "2026-12-15T16:14:57.725011607Z",
+      "summary": {
+        "measurement_seconds": 10.047119895,
+        "sample_coverage_seconds": 10.047119895,
+        "client_sent_msgs_per_s": 5998.933090267457,
+        "upgrades_completed": 0,
+        "steady_combined_msgs_per_s": 12034.441384476388,
+        "client_acked_msgs_per_s": 5999.430745322065,
+        "server_received_msgs_per_s": 6000.824179474968,
+        "min_retention_pct": 0,
+        "avg_retention_pct": 0,
+        "max_server_rss_bytes": 14094336,
+        "baseline_server_fds": 6016,
+        "max_server_fds": 6016,
+        "final_server_fds": 13,
+        "max_server_goroutines": 8,
+        "old_pids_alive": [],
+        "old_pids_zombie": [],
+        "gates": [
+          {
+            "name": "established connections",
+            "target": "=6000",
+            "observed": "6000",
+            "pass": true
+          },
+          {
+            "name": "verification violations",
+            "target": "= 0",
+            "observed": "0",
+            "pass": true
+          },
+          {
+            "name": "clean END frames",
+            "target": "=6000",
+            "observed": "6000",
+            "pass": true
+          },
+          {
+            "name": "per-connection bidirectional progress",
+            "target": "every original connection sends and receives",
+            "observed": "count=6000 min_sent=12 min_received=12",
+            "pass": true
+          },
+          {
+            "name": "fixed per-connection window",
+            "target": "all connections; exact duration; valid accounting",
+            "observed": "count=6000 duration=10000000000ns invalid=0",
+            "pass": true
+          },
+          {
+            "name": "per-connection offered slots",
+            "target": ">= 10",
+            "observed": "min=10 offered=60000 missed=0",
+            "pass": true
+          },
+          {
+            "name": "per-connection in-window delivery",
+            "target": "sent+acked >= 9; received >= 9",
+            "observed": "sent=9 acked=9 received=10 max_recv_gap=1.115007676s",
+            "pass": true
+          },
+          {
+            "name": "per-connection migration markers",
+            "target": "exactly 2 per connection",
+            "observed": "min=0 max=0",
+            "pass": false
+          },
+          {
+            "name": "reconnects",
+            "target": "= 0",
+            "observed": "0",
+            "pass": true
+          },
+          {
+            "name": "resets",
+            "target": "= 0",
+            "observed": "0",
+            "pass": true
+          },
+          {
+            "name": "cookie changes",
+            "target": "= 0",
+            "observed": "0",
+            "pass": true
+          },
+          {
+            "name": "endpoint changes",
+            "target": "= 0",
+            "observed": "0",
+            "pass": true
+          },
+          {
+            "name": "sequence errors",
+            "target": "= 0",
+            "observed": "0/0",
+            "pass": true
+          },
+          {
+            "name": "digest errors",
+            "target": "= 0",
+            "observed": "0/0",
+            "pass": true
+          },
+          {
+            "name": "payload/end mismatches",
+            "target": "= 0",
+            "observed": "0/0/0",
+            "pass": true
+          },
+          {
+            "name": "unacked client frames",
+            "target": "= 0",
+            "observed": "72274/72274",
+            "pass": true
+          },
+          {
+            "name": "coordinated drain",
+            "target": "no errors",
+            "observed": "",
+            "pass": true
+          },
+          {
+            "name": "measurement sample coverage",
+            "target": ">= 98% of duration",
+            "observed": "10.047s",
+            "pass": true
+          },
+          {
+            "name": "absolute client sent rate",
+            "target": ">= 5940/s",
+            "observed": "5999/s",
+            "pass": true
+          },
+          {
+            "name": "absolute client ACK rate",
+            "target": ">= 5940/s",
+            "observed": "5999/s",
+            "pass": true
+          },
+          {
+            "name": "absolute server delivery rate",
+            "target": ">= 5940/s",
+            "observed": "6001/s",
+            "pass": true
+          },
+          {
+            "name": "upgrades completed",
+            "target": "=2",
+            "observed": "0",
+            "pass": false
+          },
+          {
+            "name": "upgrades inside measurement",
+            "target": "=2",
+            "observed": "0",
+            "pass": false
+          },
+          {
+            "name": "end-to-end client DATA totals",
+            "target": "server accepts every client DATA",
+            "observed": "server=72274 verifier=72274",
+            "pass": true
+          },
+          {
+            "name": "end-to-end server DATA totals",
+            "target": "verifier receives every server DATA",
+            "observed": "server=72512 verifier=72512",
+            "pass": true
+          },
+          {
+            "name": "complete migration metric history",
+            "target": "=2",
+            "observed": "0",
+            "pass": false
+          },
+          {
+            "name": "migration ambiguous",
+            "target": "= 0",
+            "observed": "0",
+            "pass": true
+          },
+          {
+            "name": "old processes alive",
+            "target": "= 0",
+            "observed": "[]",
+            "pass": true
+          },
+          {
+            "name": "throughput retention",
+            "target": ">= 90%",
+            "observed": "0.0%",
+            "pass": false
+          },
+          {
+            "name": "each upgrade handoff count and p99",
+            "target": "6000 observations per upgrade; p99 < 50ms",
+            "observed": "worst per-upgrade p99 0.00ms",
+            "pass": false
+          },
+          {
+            "name": "handoff p99",
+            "target": "< 50ms",
+            "observed": "0.00ms",
+            "pass": false
+          },
+          {
+            "name": "handoff max",
+            "target": "< 500ms",
+            "observed": "0.00ms",
+            "pass": false
+          },
+          {
+            "name": "ACK p99",
+            "target": "< 100ms",
+            "observed": "75.00ms",
+            "pass": true
+          },
+          {
+            "name": "server RSS",
+            "target": "< 1GiB",
+            "observed": "13.4 MiB",
+            "pass": true
+          },
+          {
+            "name": "FD peak",
+            "target": "limit 6272",
+            "observed": "6016 (base 6016)",
+            "pass": true
+          },
+          {
+            "name": "FD after drain",
+            "target": "< 200",
+            "observed": "13",
+            "pass": true
+          },
+          {
+            "name": "active after drain",
+            "target": "= 0",
+            "observed": "0",
+            "pass": true
+          },
+          {
+            "name": "server graceful drain",
+            "target": "=6000",
+            "observed": "6000",
+            "pass": true
+          },
+          {
+            "name": "server-side close errors",
+            "target": "= 0",
+            "observed": "read=0 write=0 epoll=0 protocol=0",
+            "pass": true
+          },
+          {
+            "name": "measured duration",
+            "target": ">= target",
+            "observed": "10.0s",
+            "pass": true
+          }
+        ],
+        "all_pass": false
+      },
+      "upgrades": null
+    },
+    {
+      "source": "continuum-dec15/fused/fused-report.json",
+      "config": {
+        "connect_rate": 3000,
+        "conns": 6000,
+        "defer_traffic": true,
+        "duration": "10s",
+        "interval": "1s",
+        "loadgen_cpus": "2,3",
+        "loadgen_epoll": true,
+        "loadgen_procs": 1,
+        "loadgen_shards": 2,
+        "measure_start": "2026-12-15T16:19:59.632029274Z",
+        "million_acceptance": false,
+        "payload": 128,
+        "rate": 1,
+        "reactors": 2,
+        "remote_loadgens": null,
+        "server_cpus": "0,1",
+        "server_procs": 2,
+        "source_ips_by_shard": [
+          [
+            "127.64.0.1"
+          ],
+          [
+            "127.64.0.2"
+          ]
+        ],
+        "upgrades": 2,
+        "warmup": "2s",
+        "window_progress": true
+      },
+      "started_at": "2026-12-15T16:19:56.200438102Z",
+      "ended_at": "2026-12-15T16:20:09.808013233Z",
+      "summary": {
+        "measurement_seconds": 10.050986636,
+        "sample_coverage_seconds": 10.050986636,
+        "client_sent_msgs_per_s": 6000.206963164447,
+        "upgrades_completed": 2,
+        "steady_combined_msgs_per_s": 11995.163516495097,
+        "client_acked_msgs_per_s": 6000.306455884537,
+        "server_received_msgs_per_s": 5996.7247179613105,
+        "min_retention_pct": 99.91783470102847,
+        "avg_retention_pct": 99.9922474772593,
+        "max_server_rss_bytes": 13451264,
+        "baseline_server_fds": 6016,
+        "max_server_fds": 6016,
+        "final_server_fds": 13,
+        "max_server_goroutines": 8,
+        "old_pids_alive": [],
+        "old_pids_zombie": [],
+        "gates": [
+          {
+            "name": "established connections",
+            "target": "=6000",
+            "observed": "6000",
+            "pass": true
+          },
+          {
+            "name": "verification violations",
+            "target": "= 0",
+            "observed": "0",
+            "pass": true
+          },
+          {
+            "name": "clean END frames",
+            "target": "=6000",
+            "observed": "6000",
+            "pass": true
+          },
+          {
+            "name": "per-connection bidirectional progress",
+            "target": "every original connection sends and receives",
+            "observed": "count=6000 min_sent=12 min_received=12",
+            "pass": true
+          },
+          {
+            "name": "fixed per-connection window",
+            "target": "all connections; exact duration; valid accounting",
+            "observed": "count=6000 duration=10000000000ns invalid=0",
+            "pass": true
+          },
+          {
+            "name": "per-connection offered slots",
+            "target": ">= 10",
+            "observed": "min=10 offered=60000 missed=0",
+            "pass": true
+          },
+          {
+            "name": "per-connection in-window delivery",
+            "target": "sent+acked >= 9; received >= 9",
+            "observed": "sent=9 acked=9 received=10 max_recv_gap=1.091851947s",
+            "pass": true
+          },
+          {
+            "name": "per-connection migration markers",
+            "target": "exactly 2 per connection",
+            "observed": "min=2 max=2",
+            "pass": true
+          },
+          {
+            "name": "reconnects",
+            "target": "= 0",
+            "observed": "0",
+            "pass": true
+          },
+          {
+            "name": "resets",
+            "target": "= 0",
+            "observed": "0",
+            "pass": true
+          },
+          {
+            "name": "cookie changes",
+            "target": "= 0",
+            "observed": "0",
+            "pass": true
+          },
+          {
+            "name": "endpoint changes",
+            "target": "= 0",
+            "observed": "0",
+            "pass": true
+          },
+          {
+            "name": "sequence errors",
+            "target": "= 0",
+            "observed": "0/0",
+            "pass": true
+          },
+          {
+            "name": "digest errors",
+            "target": "= 0",
+            "observed": "0/0",
+            "pass": true
+          },
+          {
+            "name": "payload/end mismatches",
+            "target": "= 0",
+            "observed": "0/0/0",
+            "pass": true
+          },
+          {
+            "name": "unacked client frames",
+            "target": "= 0",
+            "observed": "72330/72330",
+            "pass": true
+          },
+          {
+            "name": "coordinated drain",
+            "target": "no errors",
+            "observed": "",
+            "pass": true
+          },
+          {
+            "name": "measurement sample coverage",
+            "target": ">= 98% of duration",
+            "observed": "10.051s",
+            "pass": true
+          },
+          {
+            "name": "absolute client sent rate",
+            "target": ">= 5940/s",
+            "observed": "6000/s",
+            "pass": true
+          },
+          {
+            "name": "absolute client ACK rate",
+            "target": ">= 5940/s",
+            "observed": "6000/s",
+            "pass": true
+          },
+          {
+            "name": "absolute server delivery rate",
+            "target": ">= 5940/s",
+            "observed": "5997/s",
+            "pass": true
+          },
+          {
+            "name": "upgrades completed",
+            "target": "=2",
+            "observed": "2",
+            "pass": true
+          },
+          {
+            "name": "upgrades inside measurement",
+            "target": "=2",
+            "observed": "2",
+            "pass": true
+          },
+          {
+            "name": "end-to-end client DATA totals",
+            "target": "server accepts every client DATA",
+            "observed": "server=72330 verifier=72330",
+            "pass": true
+          },
+          {
+            "name": "end-to-end server DATA totals",
+            "target": "verifier receives every server DATA",
+            "observed": "server=72538 verifier=72538",
+            "pass": true
+          },
+          {
+            "name": "complete migration metric history",
+            "target": "=2",
+            "observed": "2",
+            "pass": true
+          },
+          {
+            "name": "migration ambiguous",
+            "target": "= 0",
+            "observed": "0",
+            "pass": true
+          },
+          {
+            "name": "old processes alive",
+            "target": "= 0",
+            "observed": "[]",
+            "pass": true
+          },
+          {
+            "name": "throughput retention",
+            "target": ">= 90%",
+            "observed": "99.9%",
+            "pass": true
+          },
+          {
+            "name": "each upgrade handoff count and p99",
+            "target": "6000 observations per upgrade; p99 < 50ms",
+            "observed": "worst per-upgrade p99 10.00ms",
+            "pass": true
+          },
+          {
+            "name": "handoff p99",
+            "target": "< 50ms",
+            "observed": "10.00ms",
+            "pass": true
+          },
+          {
+            "name": "handoff max",
+            "target": "< 500ms",
+            "observed": "8.27ms",
+            "pass": true
+          },
+          {
+            "name": "ACK p99",
+            "target": "< 100ms",
+            "observed": "50.00ms",
+            "pass": true
+          },
+          {
+            "name": "server RSS",
+            "target": "< 1GiB",
+            "observed": "12.8 MiB",
+            "pass": true
+          },
+          {
+            "name": "FD peak",
+            "target": "limit 6272",
+            "observed": "6016 (base 6016)",
+            "pass": true
+          },
+          {
+            "name": "FD after drain",
+            "target": "< 200",
+            "observed": "13",
+            "pass": true
+          },
+          {
+            "name": "active after drain",
+            "target": "= 0",
+            "observed": "0",
+            "pass": true
+          },
+          {
+            "name": "server graceful drain",
+            "target": "=6000",
+            "observed": "6000",
+            "pass": true
+          },
+          {
+            "name": "server-side close errors",
+            "target": "= 0",
+            "observed": "read=0 write=0 epoll=0 protocol=0",
+            "pass": true
+          },
+          {
+            "name": "measured duration",
+            "target": ">= target",
+            "observed": "10.1s",
+            "pass": true
+          }
+        ],
+        "all_pass": true
+      },
+      "upgrades": [
+        {
+          "index": 1,
+          "from_pid": 2893,
+          "to_pid": 2915,
+          "requested_at": "2026-12-15T16:20:01.648796154Z",
+          "completed_at": "2026-12-15T16:20:01.956729616Z",
+          "observed_handoff_ms": 307.933,
+          "handoff_p99_ns": 10000000,
+          "handoff_count": 6000,
+          "handoff_max_ns": 8269258,
+          "window_start": "2026-12-15T16:20:00.648796154Z",
+          "window_end": "2026-12-15T16:20:03.956729616Z",
+          "window_combined_msgs_per_s": 11985.307654529644,
+          "retention_pct": 99.91783470102847,
+          "old_pid_state": "gone"
+        },
+        {
+          "index": 2,
+          "from_pid": 2915,
+          "to_pid": 2927,
+          "requested_at": "2026-12-15T16:20:04.662851591Z",
+          "completed_at": "2026-12-15T16:20:04.869581789Z",
+          "observed_handoff_ms": 206.73,
+          "handoff_p99_ns": 7500000,
+          "handoff_count": 6000,
+          "handoff_max_ns": 8269258,
+          "window_start": "2026-12-15T16:20:03.662851591Z",
+          "window_end": "2026-12-15T16:20:06.869581789Z",
+          "window_combined_msgs_per_s": 12003.159522901748,
+          "retention_pct": 100.06666025349013,
+          "old_pid_state": "gone"
+        }
+      ]
+    },
+    {
+      "source": "continuum-dec15/fused12k/fused12k-report.json",
+      "config": {
+        "connect_rate": 4000,
+        "conns": 12000,
+        "defer_traffic": true,
+        "duration": "15s",
+        "interval": "1s",
+        "loadgen_cpus": "2,3",
+        "loadgen_epoll": true,
+        "loadgen_procs": 1,
+        "loadgen_shards": 2,
+        "measure_start": "2026-12-15T16:20:33.137444803Z",
+        "million_acceptance": false,
+        "payload": 128,
+        "rate": 1,
+        "reactors": 2,
+        "remote_loadgens": null,
+        "server_cpus": "0,1",
+        "server_procs": 2,
+        "source_ips_by_shard": [
+          [
+            "127.64.0.1"
+          ],
+          [
+            "127.64.0.2"
+          ]
+        ],
+        "upgrades": 2,
+        "warmup": "2s",
+        "window_progress": true
+      },
+      "started_at": "2026-12-15T16:20:28.711358638Z",
+      "ended_at": "2026-12-15T16:20:48.422765007Z",
+      "summary": {
+        "measurement_seconds": 15.075313941,
+        "sample_coverage_seconds": 15.075313941,
+        "client_sent_msgs_per_s": 12000.67877246471,
+        "upgrades_completed": 2,
+        "steady_combined_msgs_per_s": 24008.498046861983,
+        "client_acked_msgs_per_s": 12000.081769972077,
+        "server_received_msgs_per_s": 12000.745106075003,
+        "min_retention_pct": 99.92154362551555,
+        "avg_retention_pct": 99.98443416893039,
+        "max_server_rss_bytes": 17207296,
+        "baseline_server_fds": 12016,
+        "max_server_fds": 12016,
+        "final_server_fds": 13,
+        "max_server_goroutines": 8,
+        "old_pids_alive": [],
+        "old_pids_zombie": [],
+        "gates": [
+          {
+            "name": "established connections",
+            "target": "=12000",
+            "observed": "12000",
+            "pass": true
+          },
+          {
+            "name": "verification violations",
+            "target": "= 0",
+            "observed": "0",
+            "pass": true
+          },
+          {
+            "name": "clean END frames",
+            "target": "=12000",
+            "observed": "12000",
+            "pass": true
+          },
+          {
+            "name": "per-connection bidirectional progress",
+            "target": "every original connection sends and receives",
+            "observed": "count=12000 min_sent=17 min_received=17",
+            "pass": true
+          },
+          {
+            "name": "fixed per-connection window",
+            "target": "all connections; exact duration; valid accounting",
+            "observed": "count=12000 duration=15000000000ns invalid=0",
+            "pass": true
+          },
+          {
+            "name": "per-connection offered slots",
+            "target": ">= 15",
+            "observed": "min=15 offered=180000 missed=0",
+            "pass": true
+          },
+          {
+            "name": "per-connection in-window delivery",
+            "target": "sent+acked >= 14; received >= 14",
+            "observed": "sent=14 acked=14 received=14 max_recv_gap=1.074730006s",
+            "pass": true
+          },
+          {
+            "name": "per-connection migration markers",
+            "target": "exactly 2 per connection",
+            "observed": "min=2 max=2",
+            "pass": true
+          },
+          {
+            "name": "reconnects",
+            "target": "= 0",
+            "observed": "0",
+            "pass": true
+          },
+          {
+            "name": "resets",
+            "target": "= 0",
+            "observed": "0",
+            "pass": true
+          },
+          {
+            "name": "cookie changes",
+            "target": "= 0",
+            "observed": "0",
+            "pass": true
+          },
+          {
+            "name": "endpoint changes",
+            "target": "= 0",
+            "observed": "0",
+            "pass": true
+          },
+          {
+            "name": "sequence errors",
+            "target": "= 0",
+            "observed": "0/0",
+            "pass": true
+          },
+          {
+            "name": "digest errors",
+            "target": "= 0",
+            "observed": "0/0",
+            "pass": true
+          },
+          {
+            "name": "payload/end mismatches",
+            "target": "= 0",
+            "observed": "0/0/0",
+            "pass": true
+          },
+          {
+            "name": "unacked client frames",
+            "target": "= 0",
+            "observed": "204944/204944",
+            "pass": true
+          },
+          {
+            "name": "coordinated drain",
+            "target": "no errors",
+            "observed": "",
+            "pass": true
+          },
+          {
+            "name": "measurement sample coverage",
+            "target": ">= 98% of duration",
+            "observed": "15.075s",
+            "pass": true
+          },
+          {
+            "name": "absolute client sent rate",
+            "target": ">= 11880/s",
+            "observed": "12001/s",
+            "pass": true
+          },
+          {
+            "name": "absolute client ACK rate",
+            "target": ">= 11880/s",
+            "observed": "12000/s",
+            "pass": true
+          },
+          {
+            "name": "absolute server delivery rate",
+            "target": ">= 11880/s",
+            "observed": "12001/s",
+            "pass": true
+          },
+          {
+            "name": "upgrades completed",
+            "target": "=2",
+            "observed": "2",
+            "pass": true
+          },
+          {
+            "name": "upgrades inside measurement",
+            "target": "=2",
+            "observed": "2",
+            "pass": true
+          },
+          {
+            "name": "end-to-end client DATA totals",
+            "target": "server accepts every client DATA",
+            "observed": "server=204944 verifier=204944",
+            "pass": true
+          },
+          {
+            "name": "end-to-end server DATA totals",
+            "target": "verifier receives every server DATA",
+            "observed": "server=205643 verifier=205643",
+            "pass": true
+          },
+          {
+            "name": "complete migration metric history",
+            "target": "=2",
+            "observed": "2",
+            "pass": true
+          },
+          {
+            "name": "migration ambiguous",
+            "target": "= 0",
+            "observed": "0",
+            "pass": true
+          },
+          {
+            "name": "old processes alive",
+            "target": "= 0",
+            "observed": "[]",
+            "pass": true
+          },
+          {
+            "name": "throughput retention",
+            "target": ">= 90%",
+            "observed": "99.9%",
+            "pass": true
+          },
+          {
+            "name": "each upgrade handoff count and p99",
+            "target": "12000 observations per upgrade; p99 < 50ms",
+            "observed": "worst per-upgrade p99 30.00ms",
+            "pass": true
+          },
+          {
+            "name": "handoff p99",
+            "target": "< 50ms",
+            "observed": "10.00ms",
+            "pass": true
+          },
+          {
+            "name": "handoff max",
+            "target": "< 500ms",
+            "observed": "21.32ms",
+            "pass": true
+          },
+          {
+            "name": "ACK p99",
+            "target": "< 100ms",
+            "observed": "40.00ms",
+            "pass": true
+          },
+          {
+            "name": "server RSS",
+            "target": "< 1GiB",
+            "observed": "16.4 MiB",
+            "pass": true
+          },
+          {
+            "name": "FD peak",
+            "target": "limit 12272",
+            "observed": "12016 (base 12016)",
+            "pass": true
+          },
+          {
+            "name": "FD after drain",
+            "target": "< 200",
+            "observed": "13",
+            "pass": true
+          },
+          {
+            "name": "active after drain",
+            "target": "= 0",
+            "observed": "0",
+            "pass": true
+          },
+          {
+            "name": "server graceful drain",
+            "target": "=12000",
+            "observed": "12000",
+            "pass": true
+          },
+          {
+            "name": "server-side close errors",
+            "target": "= 0",
+            "observed": "read=0 write=0 epoll=0 protocol=0",
+            "pass": true
+          },
+          {
+            "name": "measured duration",
+            "target": ">= target",
+            "observed": "15.1s",
+            "pass": true
+          }
+        ],
+        "all_pass": true
+      },
+      "upgrades": [
+        {
+          "index": 1,
+          "from_pid": 2959,
+          "to_pid": 2982,
+          "requested_at": "2026-12-15T16:20:36.163348332Z",
+          "completed_at": "2026-12-15T16:20:36.573796201Z",
+          "observed_handoff_ms": 410.447,
+          "handoff_p99_ns": 10000000,
+          "handoff_count": 12000,
+          "handoff_max_ns": 8494181,
+          "window_start": "2026-12-15T16:20:35.163348332Z",
+          "window_end": "2026-12-15T16:20:38.573796201Z",
+          "window_combined_msgs_per_s": 24019.85999950107,
+          "retention_pct": 100.04732471234523,
+          "old_pid_state": "gone"
+        },
+        {
+          "index": 2,
+          "from_pid": 2982,
+          "to_pid": 2993,
+          "requested_at": "2026-12-15T16:20:40.679517715Z",
+          "completed_at": "2026-12-15T16:20:41.089579088Z",
+          "observed_handoff_ms": 410.061,
+          "handoff_p99_ns": 30000000,
+          "handoff_count": 12000,
+          "handoff_max_ns": 21322703,
+          "window_start": "2026-12-15T16:20:39.679517715Z",
+          "window_end": "2026-12-15T16:20:43.089579088Z",
+          "window_combined_msgs_per_s": 23989.66184972625,
+          "retention_pct": 99.92154362551555,
+          "old_pid_state": "gone"
+        }
+      ]
+    },
+    {
+      "source": "continuum-dec15/fused15k/fused15k-report.json",
+      "config": {
+        "connect_rate": 4000,
+        "conns": 15000,
+        "defer_traffic": true,
+        "duration": "30s",
+        "interval": "1s",
+        "loadgen_cpus": "2,3",
+        "loadgen_epoll": true,
+        "loadgen_procs": 1,
+        "loadgen_shards": 2,
+        "measure_start": "2026-12-15T16:21:31.767537401Z",
+        "million_acceptance": false,
+        "payload": 128,
+        "rate": 1,
+        "reactors": 2,
+        "remote_loadgens": null,
+        "server_cpus": "0,1",
+        "server_procs": 2,
+        "source_ips_by_shard": [
+          [
+            "127.64.0.1"
+          ],
+          [
+            "127.64.0.2"
+          ]
+        ],
+        "upgrades": 5,
+        "warmup": "3s",
+        "window_progress": true
+      },
+      "started_at": "2026-12-15T16:21:26.313716911Z",
+      "ended_at": "2026-12-15T16:22:02.267456331Z",
+      "summary": {
+        "measurement_seconds": 30.229045324,
+        "sample_coverage_seconds": 30.229045324,
+        "client_sent_msgs_per_s": 15003.020940258655,
+        "upgrades_completed": 5,
+        "steady_combined_msgs_per_s": 29952.97942894592,
+        "client_acked_msgs_per_s": 15002.888617191316,
+        "server_received_msgs_per_s": 15000.771448113894,
+        "min_retention_pct": 100.0518926286123,
+        "avg_retention_pct": 100.11648782376919,
+        "max_server_rss_bytes": 18194432,
+        "baseline_server_fds": 15016,
+        "max_server_fds": 15016,
+        "final_server_fds": 13,
+        "max_server_goroutines": 8,
+        "old_pids_alive": [],
+        "old_pids_zombie": [],
+        "gates": [
+          {
+            "name": "established connections",
+            "target": "=15000",
+            "observed": "15000",
+            "pass": true
+          },
+          {
+            "name": "verification violations",
+            "target": "= 0",
+            "observed": "0",
+            "pass": true
+          },
+          {
+            "name": "clean END frames",
+            "target": "=15000",
+            "observed": "15000",
+            "pass": true
+          },
+          {
+            "name": "per-connection bidirectional progress",
+            "target": "every original connection sends and receives",
+            "observed": "count=15000 min_sent=33 min_received=33",
+            "pass": true
+          },
+          {
+            "name": "fixed per-connection window",
+            "target": "all connections; exact duration; valid accounting",
+            "observed": "count=15000 duration=30000000000ns invalid=0",
+            "pass": true
+          },
+          {
+            "name": "per-connection offered slots",
+            "target": ">= 30",
+            "observed": "min=30 offered=450000 missed=0",
+            "pass": true
+          },
+          {
+            "name": "per-connection in-window delivery",
+            "target": "sent+acked >= 29; received >= 29",
+            "observed": "sent=29 acked=29 received=30 max_recv_gap=1.18665454s",
+            "pass": true
+          },
+          {
+            "name": "per-connection migration markers",
+            "target": "exactly 5 per connection",
+            "observed": "min=5 max=5",
+            "pass": true
+          },
+          {
+            "name": "reconnects",
+            "target": "= 0",
+            "observed": "0",
+            "pass": true
+          },
+          {
+            "name": "resets",
+            "target": "= 0",
+            "observed": "0",
+            "pass": true
+          },
+          {
+            "name": "cookie changes",
+            "target": "= 0",
+            "observed": "0",
+            "pass": true
+          },
+          {
+            "name": "endpoint changes",
+            "target": "= 0",
+            "observed": "0",
+            "pass": true
+          },
+          {
+            "name": "sequence errors",
+            "target": "= 0",
+            "observed": "0/0",
+            "pass": true
+          },
+          {
+            "name": "digest errors",
+            "target": "= 0",
+            "observed": "0/0",
+            "pass": true
+          },
+          {
+            "name": "payload/end mismatches",
+            "target": "= 0",
+            "observed": "0/0/0",
+            "pass": true
+          },
+          {
+            "name": "unacked client frames",
+            "target": "= 0",
+            "observed": "498518/498518",
+            "pass": true
+          },
+          {
+            "name": "coordinated drain",
+            "target": "no errors",
+            "observed": "",
+            "pass": true
+          },
+          {
+            "name": "measurement sample coverage",
+            "target": ">= 98% of duration",
+            "observed": "30.229s",
+            "pass": true
+          },
+          {
+            "name": "absolute client sent rate",
+            "target": ">= 14850/s",
+            "observed": "15003/s",
+            "pass": true
+          },
+          {
+            "name": "absolute client ACK rate",
+            "target": ">= 14850/s",
+            "observed": "15003/s",
+            "pass": true
+          },
+          {
+            "name": "absolute server delivery rate",
+            "target": ">= 14850/s",
+            "observed": "15001/s",
+            "pass": true
+          },
+          {
+            "name": "upgrades completed",
+            "target": "=5",
+            "observed": "5",
+            "pass": true
+          },
+          {
+            "name": "upgrades inside measurement",
+            "target": "=5",
+            "observed": "5",
+            "pass": true
+          },
+          {
+            "name": "end-to-end client DATA totals",
+            "target": "server accepts every client DATA",
+            "observed": "server=498518 verifier=498518",
+            "pass": true
+          },
+          {
+            "name": "end-to-end server DATA totals",
+            "target": "verifier receives every server DATA",
+            "observed": "server=499762 verifier=499762",
+            "pass": true
+          },
+          {
+            "name": "complete migration metric history",
+            "target": "=5",
+            "observed": "5",
+            "pass": true
+          },
+          {
+            "name": "migration ambiguous",
+            "target": "= 0",
+            "observed": "0",
+            "pass": true
+          },
+          {
+            "name": "old processes alive",
+            "target": "= 0",
+            "observed": "[]",
+            "pass": true
+          },
+          {
+            "name": "throughput retention",
+            "target": ">= 90%",
+            "observed": "100.1%",
+            "pass": true
+          },
+          {
+            "name": "each upgrade handoff count and p99",
+            "target": "15000 observations per upgrade; p99 < 50ms",
+            "observed": "worst per-upgrade p99 60.00ms",
+            "pass": false
+          },
+          {
+            "name": "handoff p99",
+            "target": "< 50ms",
+            "observed": "20.00ms",
+            "pass": true
+          },
+          {
+            "name": "handoff max",
+            "target": "< 500ms",
+            "observed": "72.59ms",
+            "pass": true
+          },
+          {
+            "name": "ACK p99",
+            "target": "< 100ms",
+            "observed": "75.00ms",
+            "pass": true
+          },
+          {
+            "name": "server RSS",
+            "target": "< 1GiB",
+            "observed": "17.4 MiB",
+            "pass": true
+          },
+          {
+            "name": "FD peak",
+            "target": "limit 15272",
+            "observed": "15016 (base 15016)",
+            "pass": true
+          },
+          {
+            "name": "FD after drain",
+            "target": "< 200",
+            "observed": "13",
+            "pass": true
+          },
+          {
+            "name": "active after drain",
+            "target": "= 0",
+            "observed": "0",
+            "pass": true
+          },
+          {
+            "name": "server graceful drain",
+            "target": "=15000",
+            "observed": "15000",
+            "pass": true
+          },
+          {
+            "name": "server-side close errors",
+            "target": "= 0",
+            "observed": "read=0 write=0 epoll=0 protocol=0",
+            "pass": true
+          },
+          {
+            "name": "measured duration",
+            "target": ">= target",
+            "observed": "30.2s",
+            "pass": true
+          }
+        ],
+        "all_pass": false
+      },
+      "upgrades": [
+        {
+          "index": 1,
+          "from_pid": 3037,
+          "to_pid": 3065,
+          "requested_at": "2026-12-15T16:21:37.78882902Z",
+          "completed_at": "2026-12-15T16:21:38.64951559Z",
+          "observed_handoff_ms": 860.686,
+          "handoff_p99_ns": 60000000,
+          "handoff_count": 15000,
+          "handoff_max_ns": 72588190,
+          "window_start": "2026-12-15T16:21:36.78882902Z",
+          "window_end": "2026-12-15T16:21:40.64951559Z",
+          "window_combined_msgs_per_s": 30014.34490395552,
+          "retention_pct": 100.2048726910629,
+          "old_pid_state": "gone"
+        },
+        {
+          "index": 2,
+          "from_pid": 3065,
+          "to_pid": 3076,
+          "requested_at": "2026-12-15T16:21:42.391585106Z",
+          "completed_at": "2026-12-15T16:21:43.02238996Z",
+          "observed_handoff_ms": 630.804,
+          "handoff_p99_ns": 20000000,
+          "handoff_count": 15000,
+          "handoff_max_ns": 72588190,
+          "window_start": "2026-12-15T16:21:41.391585106Z",
+          "window_end": "2026-12-15T16:21:45.02238996Z",
+          "window_combined_msgs_per_s": 29970.007071918393,
+          "retention_pct": 100.05684791061559,
+          "old_pid_state": "gone"
+        },
+        {
+          "index": 3,
+          "from_pid": 3076,
+          "to_pid": 3092,
+          "requested_at": "2026-12-15T16:21:46.410325027Z",
+          "completed_at": "2026-12-15T16:21:47.016343213Z",
+          "observed_handoff_ms": 606.018,
+          "handoff_p99_ns": 10000000,
+          "handoff_count": 15000,
+          "handoff_max_ns": 72588190,
+          "window_start": "2026-12-15T16:21:45.410325027Z",
+          "window_end": "2026-12-15T16:21:49.016343213Z",
+          "window_combined_msgs_per_s": 29971.701455214643,
+          "retention_pct": 100.06250472115181,
+          "old_pid_state": "gone"
+        },
+        {
+          "index": 4,
+          "from_pid": 3092,
+          "to_pid": 3103,
+          "requested_at": "2026-12-15T16:21:50.438023945Z",
+          "completed_at": "2026-12-15T16:21:50.95089943Z",
+          "observed_handoff_ms": 512.875,
+          "handoff_p99_ns": 10000000,
+          "handoff_count": 15000,
+          "handoff_max_ns": 72588190,
+          "window_start": "2026-12-15T16:21:49.438023945Z",
+          "window_end": "2026-12-15T16:21:52.95089943Z",
+          "window_combined_msgs_per_s": 29968.5228173193,
+          "retention_pct": 100.0518926286123,
+          "old_pid_state": "gone"
+        },
+        {
+          "index": 5,
+          "from_pid": 3103,
+          "to_pid": 3115,
+          "requested_at": "2026-12-15T16:21:54.962725059Z",
+          "completed_at": "2026-12-15T16:21:55.475753242Z",
+          "observed_handoff_ms": 513.028,
+          "handoff_p99_ns": 15000000,
+          "handoff_count": 15000,
+          "handoff_max_ns": 72588190,
+          "window_start": "2026-12-15T16:21:53.962725059Z",
+          "window_end": "2026-12-15T16:21:57.475753242Z",
+          "window_combined_msgs_per_s": 30014.7787657758,
+          "retention_pct": 100.20632116740333,
+          "old_pid_state": "gone"
+        }
+      ]
+    },
+    {
+      "source": "continuum-memory-dec15/fused15k-b32-report.json",
+      "config": {
+        "connect_rate": 4000,
+        "conns": 15000,
+        "defer_traffic": true,
+        "duration": "30s",
+        "interval": "1s",
+        "loadgen_cpus": "2,3",
+        "loadgen_epoll": true,
+        "loadgen_procs": 1,
+        "loadgen_shards": 2,
+        "measure_start": "2026-12-15T16:37:43.658309266Z",
+        "million_acceptance": false,
+        "payload": 128,
+        "rate": 1,
+        "reactors": 2,
+        "remote_loadgens": null,
+        "server_cpus": "0,1",
+        "server_procs": 2,
+        "source_ips_by_shard": [
+          [
+            "127.64.0.1"
+          ],
+          [
+            "127.64.0.2"
+          ]
+        ],
+        "upgrades": 5,
+        "warmup": "3s",
+        "window_progress": true
+      },
+      "started_at": "2026-12-15T16:37:38.207445418Z",
+      "ended_at": "2026-12-15T16:38:14.654541851Z",
+      "summary": {
+        "measurement_seconds": 30.220090965,
+        "sample_coverage_seconds": 30.220090965,
+        "client_sent_msgs_per_s": 14998.9290411125,
+        "upgrades_completed": 5,
+        "steady_combined_msgs_per_s": 29981.738673048465,
+        "client_acked_msgs_per_s": 14997.175240964732,
+        "server_received_msgs_per_s": 14997.936324047725,
+        "min_retention_pct": 98.93269444384606,
+        "avg_retention_pct": 99.85414674799853,
+        "max_server_rss_bytes": 18071552,
+        "baseline_server_fds": 15016,
+        "max_server_fds": 15016,
+        "final_server_fds": 13,
+        "max_server_goroutines": 8,
+        "old_pids_alive": [],
+        "old_pids_zombie": [],
+        "gates": [
+          {
+            "name": "established connections",
+            "target": "=15000",
+            "observed": "15000",
+            "pass": true
+          },
+          {
+            "name": "verification violations",
+            "target": "= 0",
+            "observed": "0",
+            "pass": true
+          },
+          {
+            "name": "clean END frames",
+            "target": "=15000",
+            "observed": "15000",
+            "pass": true
+          },
+          {
+            "name": "per-connection bidirectional progress",
+            "target": "every original connection sends and receives",
+            "observed": "count=15000 min_sent=33 min_received=33",
+            "pass": true
+          },
+          {
+            "name": "fixed per-connection window",
+            "target": "all connections; exact duration; valid accounting",
+            "observed": "count=15000 duration=30000000000ns invalid=0",
+            "pass": true
+          },
+          {
+            "name": "per-connection offered slots",
+            "target": ">= 30",
+            "observed": "min=30 offered=450000 missed=0",
+            "pass": true
+          },
+          {
+            "name": "per-connection in-window delivery",
+            "target": "sent+acked >= 29; received >= 29",
+            "observed": "sent=29 acked=29 received=29 max_recv_gap=1.210526632s",
+            "pass": true
+          },
+          {
+            "name": "per-connection migration markers",
+            "target": "exactly 5 per connection",
+            "observed": "min=5 max=5",
+            "pass": true
+          },
+          {
+            "name": "reconnects",
+            "target": "= 0",
+            "observed": "0",
+            "pass": true
+          },
+          {
+            "name": "resets",
+            "target": "= 0",
+            "observed": "0",
+            "pass": true
+          },
+          {
+            "name": "cookie changes",
+            "target": "= 0",
+            "observed": "0",
+            "pass": true
+          },
+          {
+            "name": "endpoint changes",
+            "target": "= 0",
+            "observed": "0",
+            "pass": true
+          },
+          {
+            "name": "sequence errors",
+            "target": "= 0",
+            "observed": "0/0",
+            "pass": true
+          },
+          {
+            "name": "digest errors",
+            "target": "= 0",
+            "observed": "0/0",
+            "pass": true
+          },
+          {
+            "name": "payload/end mismatches",
+            "target": "= 0",
+            "observed": "0/0/0",
+            "pass": true
+          },
+          {
+            "name": "unacked client frames",
+            "target": "= 0",
+            "observed": "498378/498378",
+            "pass": true
+          },
+          {
+            "name": "coordinated drain",
+            "target": "no errors",
+            "observed": "",
+            "pass": true
+          },
+          {
+            "name": "measurement sample coverage",
+            "target": ">= 98% of duration",
+            "observed": "30.220s",
+            "pass": true
+          },
+          {
+            "name": "absolute client sent rate",
+            "target": ">= 14850/s",
+            "observed": "14999/s",
+            "pass": true
+          },
+          {
+            "name": "absolute client ACK rate",
+            "target": ">= 14850/s",
+            "observed": "14997/s",
+            "pass": true
+          },
+          {
+            "name": "absolute server delivery rate",
+            "target": ">= 14850/s",
+            "observed": "14998/s",
+            "pass": true
+          },
+          {
+            "name": "upgrades completed",
+            "target": "=5",
+            "observed": "5",
+            "pass": true
+          },
+          {
+            "name": "upgrades inside measurement",
+            "target": "=5",
+            "observed": "5",
+            "pass": true
+          },
+          {
+            "name": "end-to-end client DATA totals",
+            "target": "server accepts every client DATA",
+            "observed": "server=498378 verifier=498378",
+            "pass": true
+          },
+          {
+            "name": "end-to-end server DATA totals",
+            "target": "verifier receives every server DATA",
+            "observed": "server=499340 verifier=499340",
+            "pass": true
+          },
+          {
+            "name": "complete migration metric history",
+            "target": "=5",
+            "observed": "5",
+            "pass": true
+          },
+          {
+            "name": "migration ambiguous",
+            "target": "= 0",
+            "observed": "0",
+            "pass": true
+          },
+          {
+            "name": "old processes alive",
+            "target": "= 0",
+            "observed": "[]",
+            "pass": true
+          },
+          {
+            "name": "throughput retention",
+            "target": ">= 90%",
+            "observed": "98.9%",
+            "pass": true
+          },
+          {
+            "name": "each upgrade handoff count and p99",
+            "target": "15000 observations per upgrade; p99 < 50ms",
+            "observed": "worst per-upgrade p99 20.00ms",
+            "pass": true
+          },
+          {
+            "name": "handoff p99",
+            "target": "< 50ms",
+            "observed": "10.00ms",
+            "pass": true
+          },
+          {
+            "name": "handoff max",
+            "target": "< 500ms",
+            "observed": "27.89ms",
+            "pass": true
+          },
+          {
+            "name": "ACK p99",
+            "target": "< 100ms",
+            "observed": "150.00ms",
+            "pass": false
+          },
+          {
+            "name": "server RSS",
+            "target": "< 1GiB",
+            "observed": "17.2 MiB",
+            "pass": true
+          },
+          {
+            "name": "FD peak",
+            "target": "limit 15272",
+            "observed": "15016 (base 15016)",
+            "pass": true
+          },
+          {
+            "name": "FD after drain",
+            "target": "< 200",
+            "observed": "13",
+            "pass": true
+          },
+          {
+            "name": "active after drain",
+            "target": "= 0",
+            "observed": "0",
+            "pass": true
+          },
+          {
+            "name": "server graceful drain",
+            "target": "=15000",
+            "observed": "15000",
+            "pass": true
+          },
+          {
+            "name": "server-side close errors",
+            "target": "= 0",
+            "observed": "read=0 write=0 epoll=0 protocol=0",
+            "pass": true
+          },
+          {
+            "name": "measured duration",
+            "target": ">= target",
+            "observed": "30.2s",
+            "pass": true
+          }
+        ],
+        "all_pass": false
+      },
+      "upgrades": [
+        {
+          "index": 1,
+          "from_pid": 3538,
+          "to_pid": 3566,
+          "requested_at": "2026-12-15T16:37:49.687231539Z",
+          "completed_at": "2026-12-15T16:37:50.405309548Z",
+          "observed_handoff_ms": 718.078,
+          "handoff_p99_ns": 10000000,
+          "handoff_count": 15000,
+          "handoff_max_ns": 15208760,
+          "window_start": "2026-12-15T16:37:48.687231539Z",
+          "window_end": "2026-12-15T16:37:52.405309548Z",
+          "window_combined_msgs_per_s": 30012.56417925914,
+          "retention_pct": 100.10281427153652,
+          "old_pid_state": "gone"
+        },
+        {
+          "index": 2,
+          "from_pid": 3566,
+          "to_pid": 3577,
+          "requested_at": "2026-12-15T16:37:54.204880168Z",
+          "completed_at": "2026-12-15T16:37:54.815684771Z",
+          "observed_handoff_ms": 610.804,
+          "handoff_p99_ns": 5000000,
+          "handoff_count": 15000,
+          "handoff_max_ns": 15208760,
+          "window_start": "2026-12-15T16:37:53.204880168Z",
+          "window_end": "2026-12-15T16:37:56.815684771Z",
+          "window_combined_msgs_per_s": 29992.018410374327,
+          "retention_pct": 100.03428666175088,
+          "old_pid_state": "gone"
+        },
+        {
+          "index": 3,
+          "from_pid": 3577,
+          "to_pid": 3588,
+          "requested_at": "2026-12-15T16:37:58.221278174Z",
+          "completed_at": "2026-12-15T16:37:58.728616485Z",
+          "observed_handoff_ms": 507.338,
+          "handoff_p99_ns": 10000000,
+          "handoff_count": 15000,
+          "handoff_max_ns": 15208760,
+          "window_start": "2026-12-15T16:37:57.221278174Z",
+          "window_end": "2026-12-15T16:38:00.728616485Z",
+          "window_combined_msgs_per_s": 30004.639722692194,
+          "retention_pct": 100.07638332750967,
+          "old_pid_state": "gone"
+        },
+        {
+          "index": 4,
+          "from_pid": 3588,
+          "to_pid": 3600,
+          "requested_at": "2026-12-15T16:38:02.739519349Z",
+          "completed_at": "2026-12-15T16:38:03.347944495Z",
+          "observed_handoff_ms": 608.425,
+          "handoff_p99_ns": 10000000,
+          "handoff_count": 15000,
+          "handoff_max_ns": 15208760,
+          "window_start": "2026-12-15T16:38:01.739519349Z",
+          "window_end": "2026-12-15T16:38:05.347944495Z",
+          "window_combined_msgs_per_s": 30019.082438251076,
+          "retention_pct": 100.12455503534952,
+          "old_pid_state": "gone"
+        },
+        {
+          "index": 5,
+          "from_pid": 3600,
+          "to_pid": 3611,
+          "requested_at": "2026-12-15T16:38:06.758839526Z",
+          "completed_at": "2026-12-15T16:38:07.46692786Z",
+          "observed_handoff_ms": 708.088,
+          "handoff_p99_ns": 20000000,
+          "handoff_count": 15000,
+          "handoff_max_ns": 27888315,
+          "window_start": "2026-12-15T16:38:05.758839526Z",
+          "window_end": "2026-12-15T16:38:09.46692786Z",
+          "window_combined_msgs_per_s": 29661.741910359462,
+          "retention_pct": 98.93269444384606,
+          "old_pid_state": "gone"
+        }
+      ]
+    }
+  ],
+  "kernel_memory_trials": {
+    "trial-1.jsonl": [
+      {
+        "stage": "baseline",
+        "pairs": 0,
+        "cgroup": 617357312,
+        "tcp_pages": 512,
+        "tcp_alloc": 23,
+        "kernel": 38453248,
+        "slab": 33612672,
+        "sock": 0,
+        "anon": 575721472
+      },
+      {
+        "stage": "idle",
+        "pairs": 2000,
+        "cgroup": 633081856,
+        "tcp_pages": 512,
+        "tcp_alloc": 4023,
+        "kernel": 53506048,
+        "slab": 48663712,
+        "sock": 0,
+        "anon": 576245760
+      },
+      {
+        "stage": "idle",
+        "pairs": 4000,
+        "cgroup": 648548352,
+        "tcp_pages": 512,
+        "tcp_alloc": 8023,
+        "kernel": 68554752,
+        "slab": 63706368,
+        "sock": 0,
+        "anon": 576835584
+      },
+      {
+        "stage": "idle",
+        "pairs": 6000,
+        "cgroup": 664219648,
+        "tcp_pages": 512,
+        "tcp_alloc": 12023,
+        "kernel": 83632128,
+        "slab": 78784000,
+        "sock": 0,
+        "anon": 577429504
+      },
+      {
+        "stage": "after_exchange",
+        "pairs": 6000,
+        "cgroup": 664227840,
+        "tcp_pages": 512,
+        "tcp_alloc": 12023,
+        "kernel": 83632128,
+        "slab": 78784000,
+        "sock": 0,
+        "anon": 577437696
+      },
+      {
+        "stage": "after_exchange",
+        "pairs": 6000,
+        "cgroup": 664268800,
+        "tcp_pages": 512,
+        "tcp_alloc": 12023,
+        "kernel": 83623936,
+        "slab": 78779768,
+        "sock": 0,
+        "anon": 577437696
+      },
+      {
+        "stage": "after_exchange",
+        "pairs": 6000,
+        "cgroup": 664281088,
+        "tcp_pages": 512,
+        "tcp_alloc": 12023,
+        "kernel": 83632128,
+        "slab": 78784000,
+        "sock": 0,
+        "anon": 577437696
+      },
+      {
+        "stage": "closed",
+        "pairs": 0,
+        "cgroup": 620826624,
+        "tcp_pages": 512,
+        "tcp_alloc": 22,
+        "kernel": 40235008,
+        "slab": 35388808,
+        "sock": 0,
+        "anon": 577437696
+      }
+    ],
+    "trial-2.jsonl": [
+      {
+        "stage": "baseline",
+        "pairs": 0,
+        "cgroup": 618840064,
+        "tcp_pages": 512,
+        "tcp_alloc": 23,
+        "kernel": 40095744,
+        "slab": 35260696,
+        "sock": 0,
+        "anon": 575721472
+      },
+      {
+        "stage": "idle",
+        "pairs": 2000,
+        "cgroup": 634044416,
+        "tcp_pages": 512,
+        "tcp_alloc": 4023,
+        "kernel": 54902784,
+        "slab": 50069872,
+        "sock": 0,
+        "anon": 576241664
+      },
+      {
+        "stage": "idle",
+        "pairs": 4000,
+        "cgroup": 649482240,
+        "tcp_pages": 512,
+        "tcp_alloc": 8023,
+        "kernel": 69718016,
+        "slab": 64887664,
+        "sock": 0,
+        "anon": 576831488
+      },
+      {
+        "stage": "idle",
+        "pairs": 6000,
+        "cgroup": 664948736,
+        "tcp_pages": 512,
+        "tcp_alloc": 12023,
+        "kernel": 84553728,
+        "slab": 79718320,
+        "sock": 0,
+        "anon": 577425408
+      },
+      {
+        "stage": "after_exchange",
+        "pairs": 6000,
+        "cgroup": 664961024,
+        "tcp_pages": 512,
+        "tcp_alloc": 12023,
+        "kernel": 84553728,
+        "slab": 79718320,
+        "sock": 0,
+        "anon": 577433600
+      },
+      {
+        "stage": "after_exchange",
+        "pairs": 6000,
+        "cgroup": 664956928,
+        "tcp_pages": 512,
+        "tcp_alloc": 12023,
+        "kernel": 84553728,
+        "slab": 79718320,
+        "sock": 0,
+        "anon": 577433600
+      },
+      {
+        "stage": "after_exchange",
+        "pairs": 6000,
+        "cgroup": 664961024,
+        "tcp_pages": 512,
+        "tcp_alloc": 12023,
+        "kernel": 84553728,
+        "slab": 79718320,
+        "sock": 0,
+        "anon": 577433600
+      },
+      {
+        "stage": "closed",
+        "pairs": 0,
+        "cgroup": 621527040,
+        "tcp_pages": 512,
+        "tcp_alloc": 22,
+        "kernel": 41156608,
+        "slab": 36322928,
+        "sock": 0,
+        "anon": 577433600
+      }
+    ],
+    "trial-3.jsonl": [
+      {
+        "stage": "baseline",
+        "pairs": 0,
+        "cgroup": 619884544,
+        "tcp_pages": 512,
+        "tcp_alloc": 23,
+        "kernel": 41033728,
+        "slab": 36175520,
+        "sock": 0,
+        "anon": 575729664
+      },
+      {
+        "stage": "idle",
+        "pairs": 2000,
+        "cgroup": 635088896,
+        "tcp_pages": 512,
+        "tcp_alloc": 4023,
+        "kernel": 55705600,
+        "slab": 50843744,
+        "sock": 0,
+        "anon": 576249856
+      },
+      {
+        "stage": "idle",
+        "pairs": 4000,
+        "cgroup": 650293248,
+        "tcp_pages": 512,
+        "tcp_alloc": 8023,
+        "kernel": 70389760,
+        "slab": 65532336,
+        "sock": 0,
+        "anon": 576839680
+      },
+      {
+        "stage": "idle",
+        "pairs": 6000,
+        "cgroup": 665681920,
+        "tcp_pages": 512,
+        "tcp_alloc": 12023,
+        "kernel": 85114880,
+        "slab": 80252096,
+        "sock": 0,
+        "anon": 577429504
+      },
+      {
+        "stage": "after_exchange",
+        "pairs": 6000,
+        "cgroup": 665735168,
+        "tcp_pages": 512,
+        "tcp_alloc": 12023,
+        "kernel": 85114880,
+        "slab": 80252096,
+        "sock": 0,
+        "anon": 577437696
+      },
+      {
+        "stage": "after_exchange",
+        "pairs": 6000,
+        "cgroup": 665772032,
+        "tcp_pages": 512,
+        "tcp_alloc": 12023,
+        "kernel": 85114880,
+        "slab": 80252096,
+        "sock": 0,
+        "anon": 577437696
+      },
+      {
+        "stage": "after_exchange",
+        "pairs": 6000,
+        "cgroup": 665690112,
+        "tcp_pages": 512,
+        "tcp_alloc": 12023,
+        "kernel": 85225472,
+        "slab": 80280536,
+        "sock": 0,
+        "anon": 577437696
+      },
+      {
+        "stage": "closed",
+        "pairs": 0,
+        "cgroup": 622256128,
+        "tcp_pages": 512,
+        "tcp_alloc": 22,
+        "kernel": 41828352,
+        "slab": 36888904,
+        "sock": 0,
+        "anon": 577437696
+      }
+    ]
+  },
+  "research_files": {
+    "continuum-memory-dec15/README.md": "Three bounded local Linux TCP-pair memory diagnostics, 6,000 pairs each, both endpoints on the same host. Kernel memory delta at 12,000 endpoints: 3,765, 3,705, 3,673 bytes per endpoint (median 3,705). The three sequential DATA/ACK exchanges per pair verify bytes, but do not reproduce the concurrent full-rate Continuum workload. This is not a million-socket benchmark or a universal memory lower bound. No sysctl changes. Also includes two actual 15,000-connection Continuum reports at 64 and 32 migration descriptors per batch. Both failed one strict latency gate, so neither is an acceptance pass. System hard nofile 16384, file-max 606476, memory.max 4294967296, cpu.max 400000 100000. Attempt to raise hard nofile to 1004096 rejected. The batch-32 command wrapper timed out after the benchmark wrote its complete failed report; confirmed no lab processes remained. \n",
+    "continuum-memory-dec15/probe.py": "import socket, json, time, pathlib, resource, os, sys\nroot=pathlib.Path('/sys/fs/cgroup'); N=6000; endpoints=[]\nls=socket.socket();ls.bind(('127.0.0.1',0));ls.listen(32);ls.settimeout(2)\n\ndef snap(stage,n):\n    time.sleep(.25)\n    m=dict((k,int(v)) for k,v in (x.split() for x in (root/'memory.stat').read_text().splitlines()))\n    t=next(x.split() for x in pathlib.Path('/proc/net/sockstat').read_text().splitlines() if x.startswith('TCP:'))\n    row=dict(stage=stage,pairs=n,cgroup=int((root/'memory.current').read_text()),tcp_pages=int(t[t.index('mem')+1]),tcp_alloc=int(t[t.index('alloc')+1]),**{k:m[k] for k in ('kernel','slab','sock','anon')})\n    print(json.dumps(row),flush=True)\n    if row['cgroup']>2*1024**3:raise RuntimeError('guard')\n    return row\n\ndef recv_exact(s,n):\n    b=bytearray()\n    while len(b)<n:\n        x=s.recv(n-len(b))\n        if not x:raise RuntimeError('EOF')\n        b+=x\n    return bytes(b)\n\ntry:\n    snap('baseline',0)\n    for i in range(N):\n        a=socket.socket();a.settimeout(2);a.connect(ls.getsockname());b,_=ls.accept();b.settimeout(2)\n        for s in (a,b):s.setsockopt(socket.IPPROTO_TCP,socket.TCP_NODELAY,1)\n        endpoints.append((a,b))\n        if (i+1)%2000==0:snap('idle',i+1)\n    for round in range(3):\n        for i,(a,b) in enumerate(endpoints):\n            data=(i.to_bytes(4,'little')+bytes([round]))*31+b'Z'; ack=bytes([round+1])*60\n            a.sendall(data);assert recv_exact(b,len(data))==data\n            b.sendall(ack);assert recv_exact(a,len(ack))==ack\n            b.sendall(data);assert recv_exact(a,len(data))==data\n            a.sendall(ack);assert recv_exact(b,len(ack))==ack\n        snap('after_exchange',N)\nfinally:\n    for a,b in endpoints:a.close();b.close()\n    ls.close()\n    snap('closed',0)\n",
+    "continuum-memory-dec15/run-b32.py": "import json,os,pathlib,signal,subprocess,time\nroot=pathlib.Path('/tmp/ct-fused');out=pathlib.Path('/mnt/data/continuum-dec15/fused15k-b32');out.mkdir(exist_ok=False)\ncmd=[str(root/'bin/bench'),'-window-progress','-conns','15000','-rate','1','-interval','1s','-duration','30s','-warmup','3s','-upgrades','5','-connect-rate','4000','-reactors','2','-loadgen-shards','2','-loadgen-epoll','-defer-traffic','-server-procs','2','-loadgen-procs','1','-server-cpus','0,1','-loadgen-cpus','2,3','-listen','127.0.0.1:18800','-admin','127.0.0.1:18801','-loadgen-admin','127.0.0.1:18901','-server-bin',str(root/'bin/continuum'),'-loadgen-bin',str(root/'bin/loadgen'),'-out',str(out),'-tag','fused15k-b32']\nextra=dict(CONTINUUM_INDEXED_SESSIONS='1',CONTINUUM_BUCKET_TIMERS='1',CONTINUUM_VERIFIER_BUCKETS='1',CONTINUUM_BATCH_COUNTERS='1',CONTINUUM_SHORT_READ='1',CONTINUUM_DYNAMIC_OUT='1',CONTINUUM_MIGRATION_BATCH='32',CONTINUUM_MIGRATION_WORKERS='2')\n(out/'command.json').write_text(json.dumps({'argv':cmd,'env':extra,'revision':(root/'revision').read_text().strip()},indent=2))\nstart=time.monotonic(); owned={}; abort=None\nwith (out/'console.log').open('w') as log,(out/'resources.jsonl').open('w') as trace:\n p=subprocess.Popen(cmd,env=dict(os.environ,**extra),stdout=log,stderr=subprocess.STDOUT,start_new_session=True)\n try:\n  while p.poll() is None:\n   mem=int(pathlib.Path('/sys/fs/cgroup/memory.current').read_text());tcp=next(x.split() for x in pathlib.Path('/proc/net/sockstat').read_text().splitlines() if x.startswith('TCP:'));pages=int(tcp[tcp.index('mem')+1]);high=int(pathlib.Path('/proc/sys/net/ipv4/tcp_mem').read_text().split()[-1]);row={'seconds':time.monotonic()-start,'cgroup_bytes':mem,'tcp_pages':pages,'processes':[]}\n   for entry in pathlib.Path('/proc').iterdir():\n    if not entry.name.isdigit():continue\n    try:\n     exe=os.readlink(entry/'exe');st=(entry/'stat').read_text().rsplit(')',1)[1].split()\n     if exe.startswith(str(root/'bin')+'/'):\n      owned[int(entry.name)]=(st[19],exe);row['processes'].append({'pid':int(entry.name),'exe':exe.split('/')[-1],'user_ticks':int(st[11]),'sys_ticks':int(st[12]),'rss_pages':int(st[21])})\n    except OSError:pass\n   trace.write(json.dumps(row)+'\\n');trace.flush()\n   if mem>=3*2**30 or pages>=high*.85 or time.monotonic()-start>65:\n    abort=row;break\n   time.sleep(.5)\n finally:\n  if p.poll() is None:\n   p.terminate()\n   try:p.wait(timeout=3)\n   except subprocess.TimeoutExpired:p.kill();p.wait()\n  for pid,(birth,exe) in owned.items():\n   try:\n    st=pathlib.Path(f'/proc/{pid}/stat').read_text().rsplit(')',1)[1].split()\n    if st[19]==birth and os.readlink(f'/proc/{pid}/exe')==exe:os.kill(pid,signal.SIGKILL)\n   except OSError:pass\n(out/'exit.json').write_text(json.dumps({'returncode':p.returncode,'watchdog_abort':abort},indent=2))\nprint('exit',p.returncode,'watchdog',abort)\nprint('\\n'.join(x for x in (out/'console.log').read_text().splitlines() if any(k in x for k in ['bench:','connections=','steady combined=','retention min=','handoff p99=','[FAIL]'])))\n",
+    "continuum-dec15/run_protected.py": "import json,os,pathlib,signal,subprocess,time\nroot=pathlib.Path('/tmp/ct-fused');out=pathlib.Path('/mnt/data/continuum-dec15/fused15k');out.mkdir(exist_ok=False)\ncmd=[str(root/'bin/bench'),'-window-progress','-conns','15000','-rate','1','-interval','1s','-duration','30s','-warmup','3s','-upgrades','5','-connect-rate','4000','-reactors','2','-loadgen-shards','2','-loadgen-epoll','-defer-traffic','-server-procs','2','-loadgen-procs','1','-server-cpus','0,1','-loadgen-cpus','2,3','-listen','127.0.0.1:18600','-admin','127.0.0.1:18601','-loadgen-admin','127.0.0.1:18701','-server-bin',str(root/'bin/continuum'),'-loadgen-bin',str(root/'bin/loadgen'),'-out',str(out),'-tag','fused15k']\nextra=dict(CONTINUUM_INDEXED_SESSIONS='1',CONTINUUM_BUCKET_TIMERS='1',CONTINUUM_VERIFIER_BUCKETS='1',CONTINUUM_BATCH_COUNTERS='1',CONTINUUM_SHORT_READ='1',CONTINUUM_DYNAMIC_OUT='1',CONTINUUM_MIGRATION_BATCH='64',CONTINUUM_MIGRATION_WORKERS='2')\n(out/'command.json').write_text(json.dumps({'argv':cmd,'env':extra,'revision':(root/'revision').read_text().strip()},indent=2))\nstart=time.monotonic(); owned={}; abort=None\nwith (out/'console.log').open('w') as log,(out/'resources.jsonl').open('w') as trace:\n p=subprocess.Popen(cmd,env=dict(os.environ,**extra),stdout=log,stderr=subprocess.STDOUT,start_new_session=True)\n try:\n  while p.poll() is None:\n   mem=int(pathlib.Path('/sys/fs/cgroup/memory.current').read_text());tcp=next(x.split() for x in pathlib.Path('/proc/net/sockstat').read_text().splitlines() if x.startswith('TCP:'));pages=int(tcp[tcp.index('mem')+1]);high=int(pathlib.Path('/proc/sys/net/ipv4/tcp_mem').read_text().split()[-1]);row={'seconds':time.monotonic()-start,'cgroup_bytes':mem,'tcp_pages':pages,'processes':[]}\n   for entry in pathlib.Path('/proc').iterdir():\n    if not entry.name.isdigit():continue\n    try:\n     exe=os.readlink(entry/'exe');st=(entry/'stat').read_text().rsplit(')',1)[1].split()\n     if exe.startswith(str(root/'bin')+'/'):\n      owned[int(entry.name)]=(st[19],exe);row['processes'].append({'pid':int(entry.name),'exe':exe.split('/')[-1],'user_ticks':int(st[11]),'sys_ticks':int(st[12]),'rss_pages':int(st[21])})\n    except OSError:pass\n   trace.write(json.dumps(row)+'\\n');trace.flush()\n   if mem>=3*2**30 or pages>=high*.85 or time.monotonic()-start>65:\n    abort=row;break\n   time.sleep(.5)\n finally:\n  if p.poll() is None:\n   p.terminate()\n   try:p.wait(timeout=3)\n   except subprocess.TimeoutExpired:p.kill();p.wait()\n  for pid,(birth,exe) in owned.items():\n   try:\n    st=pathlib.Path(f'/proc/{pid}/stat').read_text().rsplit(')',1)[1].split()\n    if st[19]==birth and os.readlink(f'/proc/{pid}/exe')==exe:os.kill(pid,signal.SIGKILL)\n   except OSError:pass\n(out/'exit.json').write_text(json.dumps({'returncode':p.returncode,'watchdog_abort':abort},indent=2))\nprint('exit',p.returncode,'watchdog',abort)\nprint('\\n'.join(x for x in (out/'console.log').read_text().splitlines() if any(k in x for k in ['bench:','connections=','steady combined=','retention min=','handoff p99=','[FAIL]'])))\n",
+    "continuum-dec15/cross_socket_send.c": "#define _GNU_SOURCE\n#include <linux/io_uring.h>\n#include <sys/syscall.h>\n#include <sys/mman.h>\n#include <sys/socket.h>\n#include <netinet/in.h>\n#include <netinet/tcp.h>\n#include <arpa/inet.h>\n#include <pthread.h>\n#include <sched.h>\n#include <stdint.h>\n#include <stdatomic.h>\n#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n#include <unistd.h>\n#include <errno.h>\n#include <time.h>\n#include <poll.h>\n#define SIZE 156\n#define Q 64\n#define CHECK(x) do{if(!(x)){fprintf(stderr,\"%s:%d %s: %s\\n\",__FILE__,__LINE__,#x,strerror(errno));exit(1);}}while(0)\nstruct ring {int fd;void *sq,*cq;struct io_uring_sqe *es;struct io_uring_cqe *cs;unsigned *sh,*st,*sm,*arr,*ch,*ct,*cm;size_t sl,cl,el;};\nstatic void *map(int fd,size_t n,off_t off){void *p=mmap(NULL,n,PROT_READ|PROT_WRITE,MAP_SHARED,fd,off);CHECK(p!=MAP_FAILED);return p;}\nstatic struct ring open_ring(void){struct io_uring_params p={0};struct ring r={0};r.fd=syscall(SYS_io_uring_setup,Q,&p);CHECK(r.fd>=0);r.sl=p.sq_off.array+p.sq_entries*sizeof(unsigned);r.cl=p.cq_off.cqes+p.cq_entries*sizeof(struct io_uring_cqe);r.el=p.sq_entries*sizeof(struct io_uring_sqe);if(p.features&IORING_FEAT_SINGLE_MMAP){r.sl=r.cl=r.sl>r.cl?r.sl:r.cl;r.sq=r.cq=map(r.fd,r.sl,IORING_OFF_SQ_RING);}else{r.sq=map(r.fd,r.sl,IORING_OFF_SQ_RING);r.cq=map(r.fd,r.cl,IORING_OFF_CQ_RING);}r.es=map(r.fd,r.el,IORING_OFF_SQES);r.cs=r.cq+p.cq_off.cqes;r.sh=r.sq+p.sq_off.head;r.st=r.sq+p.sq_off.tail;r.sm=r.sq+p.sq_off.ring_mask;r.arr=r.sq+p.sq_off.array;r.ch=r.cq+p.cq_off.head;r.ct=r.cq+p.cq_off.tail;r.cm=r.cq+p.cq_off.ring_mask;return r;}\nstatic void close_ring(struct ring *r){munmap(r->es,r->el);munmap(r->sq,r->sl);if(r->cq!=r->sq)munmap(r->cq,r->cl);close(r->fd);}\nstatic uint64_t ns(clockid_t id){struct timespec t;CHECK(clock_gettime(id,&t)==0);return (uint64_t)t.tv_sec*1000000000+t.tv_nsec;}\nstatic void pin(int c){cpu_set_t m;CPU_ZERO(&m);CPU_SET(c,&m);CHECK(pthread_setaffinity_np(pthread_self(),sizeof m,&m)==0);}\nstatic uint64_t mix(uint64_t z){z=(z^(z>>30))*0xbf58476d1ce4e5b9ULL;z=(z^(z>>27))*0x94d049bb133111ebULL;return z^(z>>31);}\nstatic void fill(unsigned char *p,unsigned id,unsigned seq){uint64_t x=((uint64_t)id<<32)|seq;for(int j=0;j<SIZE;j++){x+=0x9e3779b97f4a7c15ULL;p[j]=(unsigned char)(mix(x)>>24);}}\nstatic void full_recv(int fd,unsigned char *p,size_t len){while(len){ssize_t n=recv(fd,p,len,0);if(n<0&&errno==EINTR)continue;CHECK(n>0);p+=n;len-=n;}}\nstatic void full_send(int fd,unsigned char *p,size_t len,unsigned *fallback){while(len){ssize_t n=send(fd,p,len,MSG_DONTWAIT|MSG_NOSIGNAL);if(n<0&&errno==EINTR)continue;if(n<0&&errno==EAGAIN){struct pollfd f={fd,POLLOUT,0};CHECK(poll(&f,1,2000)>0);(*fallback)++;continue;}CHECK(n>0);p+=n;len-=n;}}\nstruct state{int n,rounds,*fds;pthread_barrier_t barrier;uint64_t verified,cpu;};\nstatic void *reader(void *arg){struct state *s=arg;pin(1);unsigned char got[SIZE],want[SIZE];uint64_t begin=ns(CLOCK_THREAD_CPUTIME_ID);for(int k=0;k<s->rounds;k++){for(int i=0;i<s->n;i++){full_recv(s->fds[i],got,SIZE);fill(want,i,k);CHECK(memcmp(got,want,SIZE)==0);s->verified++;}pthread_barrier_wait(&s->barrier);}s->cpu=ns(CLOCK_THREAD_CPUTIME_ID)-begin;return NULL;}\nstatic void batch(struct ring *r,int *fds,unsigned char data[Q][SIZE],int n,int fixed,int base,unsigned *fallback,uint64_t *enters){unsigned t=__atomic_load_n(r->st,__ATOMIC_RELAXED);CHECK(t-__atomic_load_n(r->sh,__ATOMIC_ACQUIRE)==0);for(int i=0;i<n;i++){unsigned idx=(t+i)&*r->sm;struct io_uring_sqe *e=&r->es[idx];memset(e,0,sizeof *e);e->opcode=IORING_OP_SEND;e->fd=fixed?base+i:fds[i];e->addr=(uintptr_t)data[i];e->len=SIZE;e->msg_flags=MSG_DONTWAIT|MSG_NOSIGNAL;e->user_data=i;if(fixed)e->flags=IOSQE_FIXED_FILE;r->arr[idx]=idx;}__atomic_store_n(r->st,t+n,__ATOMIC_RELEASE);int submitted=0;while(submitted<n){int k=syscall(SYS_io_uring_enter,r->fd,n-submitted,0,0,NULL,0);(*enters)++;if(k<0&&errno==EINTR)continue;CHECK(k>0);submitted+=k;}unsigned done=0;uint64_t seen=0;while(done<(unsigned)n){unsigned h=__atomic_load_n(r->ch,__ATOMIC_RELAXED),tail=__atomic_load_n(r->ct,__ATOMIC_ACQUIRE);if(h==tail){int k=syscall(SYS_io_uring_enter,r->fd,0,1,IORING_ENTER_GETEVENTS,NULL,0);(*enters)++;if(k<0&&errno==EINTR)continue;CHECK(k>=0);continue;}while(h!=tail){struct io_uring_cqe c=r->cs[h&*r->cm];CHECK(c.user_data<(unsigned)n&&!(seen&(1ULL<<c.user_data)));seen|=1ULL<<c.user_data;CHECK(c.res==SIZE || c.res==-EAGAIN || c.res==-EINTR || (c.res>=0&&c.res<SIZE));if(c.res!=SIZE){int off=c.res>0?c.res:0;(*fallback)++;full_send(fds[c.user_data],data[c.user_data]+off,SIZE-off,fallback);}done++;h++;}__atomic_store_n(r->ch,h,__ATOMIC_RELEASE);}}\nint main(int argc,char **argv){CHECK(argc==4);int n=atoi(argv[2]),rounds=atoi(argv[3]);CHECK(n>0&&n<=5000&&rounds>0&&rounds<=200);int use_ring=strcmp(argv[1],\"write\")!=0;int fixed=!strcmp(argv[1],\"fixed\");CHECK(!use_ring||!strcmp(argv[1],\"ring\")||fixed);int *a=calloc(n,sizeof *a),*b=calloc(n,sizeof *b);CHECK(a&&b);int l=socket(AF_INET,SOCK_STREAM|SOCK_CLOEXEC,0);CHECK(l>=0);struct sockaddr_in sa={.sin_family=AF_INET,.sin_addr.s_addr=htonl(INADDR_LOOPBACK)};CHECK(bind(l,(struct sockaddr*)&sa,sizeof sa)==0);CHECK(listen(l,128)==0);socklen_t z=sizeof sa;CHECK(getsockname(l,(struct sockaddr*)&sa,&z)==0);int one=1;struct timeval to={.tv_sec=3};for(int i=0;i<n;i++){a[i]=socket(AF_INET,SOCK_STREAM|SOCK_CLOEXEC,0);CHECK(a[i]>=0);CHECK(connect(a[i],(struct sockaddr*)&sa,z)==0);b[i]=accept4(l,NULL,NULL,SOCK_CLOEXEC);CHECK(b[i]>=0);CHECK(setsockopt(a[i],IPPROTO_TCP,TCP_NODELAY,&one,sizeof one)==0);CHECK(setsockopt(b[i],SOL_SOCKET,SO_RCVTIMEO,&to,sizeof to)==0);}close(l);struct ring r={0};if(use_ring)r=open_ring();if(fixed)CHECK(syscall(SYS_io_uring_register,r.fd,IORING_REGISTER_FILES,a,n)==0);struct state s={.n=n,.rounds=rounds,.fds=b};CHECK(pthread_barrier_init(&s.barrier,NULL,2)==0);pthread_t th;CHECK(pthread_create(&th,NULL,reader,&s)==0);pin(0);uint64_t enters=0;unsigned fallback=0;unsigned char data[Q][SIZE];uint64_t w=ns(CLOCK_MONOTONIC),cpu=ns(CLOCK_THREAD_CPUTIME_ID);for(int k=0;k<rounds;k++){for(int i=0;i<n;i+=Q){int count=n-i<Q?n-i:Q;for(int j=0;j<count;j++)fill(data[j],i+j,k);if(use_ring)batch(&r,a+i,data,count,fixed,i,&fallback,&enters);else for(int j=0;j<count;j++)full_send(a[i+j],data[j],SIZE,&fallback);}pthread_barrier_wait(&s.barrier);}uint64_t c=ns(CLOCK_THREAD_CPUTIME_ID)-cpu,elapsed=ns(CLOCK_MONOTONIC)-w;CHECK(pthread_join(th,NULL)==0);CHECK(s.verified==(uint64_t)n*rounds);printf(\"mode=%s connections=%d frames=%lu sender_ns_per_frame=%.1f receiver_ns_per_frame=%.1f wall_ns_per_frame=%.1f enter_calls=%lu fallback=%u\\n\",argv[1],n,s.verified,(double)c/s.verified,(double)s.cpu/s.verified,(double)elapsed/s.verified,enters,fallback);if(use_ring)close_ring(&r);for(int i=0;i<n;i++){close(a[i]);close(b[i]);}free(a);free(b);return 0;}\n",
+    "continuum-dec15/fused-benchmark.txt": "goos: linux\ngoarch: amd64\npkg: protocoltest\ncpu: INTEL(R) XEON(R) PLATINUM 8573C\nBenchmarkFused/128/fused=false-2         \t  763077\t       397.2 ns/op\t       0 B/op\t       0 allocs/op\nBenchmarkFused/128/fused=false-2         \t  742101\t       409.0 ns/op\t       0 B/op\t       0 allocs/op\nBenchmarkFused/128/fused=false-2         \t  798858\t       401.8 ns/op\t       0 B/op\t       0 allocs/op\nBenchmarkFused/128/fused=true-2          \t 1235205\t       250.8 ns/op\t       0 B/op\t       0 allocs/op\nBenchmarkFused/128/fused=true-2          \t 1000000\t       270.6 ns/op\t       0 B/op\t       0 allocs/op\nBenchmarkFused/128/fused=true-2          \t 1211323\t       254.7 ns/op\t       0 B/op\t       0 allocs/op\nBenchmarkFused/1024/fused=false-2        \t   84109\t      3327 ns/op\t       0 B/op\t       0 allocs/op\nBenchmarkFused/1024/fused=false-2        \t   90782\t      3358 ns/op\t       0 B/op\t       0 allocs/op\nBenchmarkFused/1024/fused=false-2        \t   86982\t      3570 ns/op\t       0 B/op\t       0 allocs/op\nBenchmarkFused/1024/fused=true-2         \t  149401\t      1993 ns/op\t       0 B/op\t       0 allocs/op\nBenchmarkFused/1024/fused=true-2         \t  134010\t      1977 ns/op\t       0 B/op\t       0 allocs/op\nBenchmarkFused/1024/fused=true-2         \t  147754\t      2049 ns/op\t       0 B/op\t       0 allocs/op\nBenchmarkFused/16384/fused=false-2       \t    6283\t     52941 ns/op\t       0 B/op\t       0 allocs/op\nBenchmarkFused/16384/fused=false-2       \t    5670\t     50903 ns/op\t       0 B/op\t       0 allocs/op\nBenchmarkFused/16384/fused=false-2       \t    5370\t     52750 ns/op\t       0 B/op\t       0 allocs/op\nBenchmarkFused/16384/fused=true-2        \t   10000\t     30718 ns/op\t       0 B/op\t       0 allocs/op\nBenchmarkFused/16384/fused=true-2        \t   10000\t     30334 ns/op\t       0 B/op\t       0 allocs/op\nBenchmarkFused/16384/fused=true-2        \t   10000\t     34571 ns/op\t       0 B/op\t       0 allocs/op\nPASS\nok  \tprotocoltest\t6.764s\n",
+    "continuum-dec15/cross_socket_send-results.txt": "mode=write connections=4000 frames=160000 sender_ns_per_frame=4741.4 receiver_ns_per_frame=2013.1 wall_ns_per_frame=4750.8 enter_calls=0 fallback=0\nmode=ring connections=4000 frames=160000 sender_ns_per_frame=3751.5 receiver_ns_per_frame=1891.2 wall_ns_per_frame=3807.2 enter_calls=2520 fallback=0\nmode=ring connections=4000 frames=160000 sender_ns_per_frame=3521.6 receiver_ns_per_frame=1786.7 wall_ns_per_frame=3553.4 enter_calls=2520 fallback=0\nmode=write connections=4000 frames=160000 sender_ns_per_frame=3616.1 receiver_ns_per_frame=1771.9 wall_ns_per_frame=3623.1 enter_calls=0 fallback=0\nmode=ring connections=4000 frames=320000 sender_ns_per_frame=2978.6 receiver_ns_per_frame=1918.7 wall_ns_per_frame=3020.7 enter_calls=5040 fallback=0\nmode=write connections=4000 frames=320000 sender_ns_per_frame=3144.7 receiver_ns_per_frame=2002.1 wall_ns_per_frame=3160.4 enter_calls=0 fallback=0\nmode=write connections=4000 frames=320000 sender_ns_per_frame=3469.3 receiver_ns_per_frame=1960.3 wall_ns_per_frame=3484.2 enter_calls=0 fallback=0\nmode=ring connections=4000 frames=320000 sender_ns_per_frame=4522.4 receiver_ns_per_frame=2235.2 wall_ns_per_frame=4615.5 enter_calls=5040 fallback=0\n",
+    "continuum-dec15/fixed_send-results.txt": "mode=write connections=4000 frames=320000 sender_ns_per_frame=3233.5 receiver_ns_per_frame=2003.4 wall_ns_per_frame=3262.1 enter_calls=0 fallback=0\nmode=fixed connections=4000 frames=320000 sender_ns_per_frame=2906.7 receiver_ns_per_frame=1922.9 wall_ns_per_frame=2934.1 enter_calls=5040 fallback=0\nmode=fixed connections=4000 frames=320000 sender_ns_per_frame=3546.6 receiver_ns_per_frame=2366.1 wall_ns_per_frame=3612.6 enter_calls=5040 fallback=0\nmode=write connections=4000 frames=320000 sender_ns_per_frame=3190.8 receiver_ns_per_frame=2012.8 wall_ns_per_frame=3202.6 enter_calls=0 fallback=0\n",
+    "continuum-dec15/fused15k/command.json": "{\n  \"argv\": [\n    \"/tmp/ct-fused/bin/bench\",\n    \"-window-progress\",\n    \"-conns\",\n    \"15000\",\n    \"-rate\",\n    \"1\",\n    \"-interval\",\n    \"1s\",\n    \"-duration\",\n    \"30s\",\n    \"-warmup\",\n    \"3s\",\n    \"-upgrades\",\n    \"5\",\n    \"-connect-rate\",\n    \"4000\",\n    \"-reactors\",\n    \"2\",\n    \"-loadgen-shards\",\n    \"2\",\n    \"-loadgen-epoll\",\n    \"-defer-traffic\",\n    \"-server-procs\",\n    \"2\",\n    \"-loadgen-procs\",\n    \"1\",\n    \"-server-cpus\",\n    \"0,1\",\n    \"-loadgen-cpus\",\n    \"2,3\",\n    \"-listen\",\n    \"127.0.0.1:18600\",\n    \"-admin\",\n    \"127.0.0.1:18601\",\n    \"-loadgen-admin\",\n    \"127.0.0.1:18701\",\n    \"-server-bin\",\n    \"/tmp/ct-fused/bin/continuum\",\n    \"-loadgen-bin\",\n    \"/tmp/ct-fused/bin/loadgen\",\n    \"-out\",\n    \"/mnt/data/continuum-dec15/fused15k\",\n    \"-tag\",\n    \"fused15k\"\n  ],\n  \"env\": {\n    \"CONTINUUM_INDEXED_SESSIONS\": \"1\",\n    \"CONTINUUM_BUCKET_TIMERS\": \"1\",\n    \"CONTINUUM_VERIFIER_BUCKETS\": \"1\",\n    \"CONTINUUM_BATCH_COUNTERS\": \"1\",\n    \"CONTINUUM_SHORT_READ\": \"1\",\n    \"CONTINUUM_DYNAMIC_OUT\": \"1\",\n    \"CONTINUUM_MIGRATION_BATCH\": \"64\",\n    \"CONTINUUM_MIGRATION_WORKERS\": \"2\"\n  },\n  \"revision\": \"1e1d7aee3650f63a1d27962544aae49340add8fc\"\n}"
+  }
+}

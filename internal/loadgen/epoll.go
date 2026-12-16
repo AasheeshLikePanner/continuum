@@ -90,7 +90,7 @@ type epClient struct {
 	writeWatched                                 bool
 	writeFinished, peerFIN                       bool
 	token                                        int32
-	dataRemaining                                int
+	dataRemaining                                int // bytes through the end of the active DATA, including a coalesced ACK prefix
 	dataStarted                                  int64
 	batchingAck                                  bool
 	pendingAck                                   []byte
@@ -115,6 +115,8 @@ type epLoop struct {
 	ackBatch                 []byte
 	ackPayload               [32]byte
 	stopping                 bool
+	lateCoalesce             bool
+	lateCoalesceBudget       int
 	tr                       *loopTrace
 }
 
@@ -219,7 +221,8 @@ func (e *epClient) close() {
 }
 
 // Advance a DATA record only when the complete frame was accepted by TCP.
-// Cumulative acknowledgements can arrive after that point, never before it.
+// When ACKs precede DATA in the same write, short writes may contain only
+// ACK bytes. Account through the end of DATA, not just for its length.
 func (e *epClient) written(n int) {
 	if e.dataRemaining == 0 {
 		return
@@ -237,6 +240,16 @@ func (e *epClient) written(n int) {
 	c.m.ClientSent.Add(1)
 	c.m.WriteLatency.Observe(now - e.dataStarted)
 	e.owner.pendingData--
+}
+
+func (e *epClient) prepareDataWrite(frame []byte) []byte {
+	e.dataRemaining = len(e.pendingAck) + len(frame)
+	if len(e.pendingAck) == 0 {
+		return frame
+	}
+	e.combineBuf = append(append(e.combineBuf[:0], e.pendingAck...), frame...)
+	e.pendingAck = e.pendingAck[:0]
+	return e.combineBuf
 }
 func (e *epClient) appendOut(b []byte) error {
 	l := e.owner
@@ -396,6 +409,16 @@ func (e *epClient) canDeferAck(now int64) bool {
 	return d > 0 && d <= ackDeferWindow
 }
 
+// A late timer has already earned its DATA slot. Coalesce without waiting
+// another turn, but never do so when the normal generator would skip DATA.
+// The loop budgets this extra work separately from its normal timer phase.
+func (e *epClient) canCoalesceOverdue(now int64) bool {
+	l := e.owner
+	return l.lateCoalesceBudget > 0 && !l.stopping && !e.endPending &&
+		e.next > 0 && e.next <= now && !e.blocked && len(e.out) == 0 &&
+		e.dataRemaining == 0 && len(e.c.inflight) < 64
+}
+
 func (e *epClient) flushPendingAck() error {
 	if len(e.pendingAck) == 0 || e.fd < 0 {
 		return nil
@@ -436,17 +459,8 @@ func (e *epClient) generate(now int64) {
 		c.sentDigest = cp.DigestStep(c.sentDigest, c.nextSend, p)
 		c.inflight = append(c.inflight, ackRecord{seq: c.nextSend, digest: c.sentDigest, intended: e.next})
 		e.dataStarted = monoNow()
-		e.dataRemaining = len(frame)
 		l.pendingData++
-		if len(e.pendingAck) > 0 {
-			e.combineBuf = append(append(e.combineBuf[:0], e.pendingAck...), frame...)
-			e.pendingAck = e.pendingAck[:0]
-			if err := e.send(e.combineBuf); err != nil {
-				c.m.WriteErrors.Add(1)
-				c.fail(err)
-				return
-			}
-		} else if err := e.send(frame); err != nil {
+		if err := e.send(e.prepareDataWrite(frame)); err != nil {
 			c.m.WriteErrors.Add(1)
 			c.fail(err)
 			return
@@ -487,6 +501,15 @@ func (e *epClient) consume(b []byte) error {
 	if batch := l.ackBatch; len(batch) > 0 {
 		l.ackBatch = batch[:0]
 		if e.fd >= 0 {
+			if err == nil && l.lateCoalesceBudget > 0 {
+				now := monoNow()
+				if e.canCoalesceOverdue(now) {
+					l.lateCoalesceBudget--
+					e.pendingAck = append(e.pendingAck, batch...)
+					e.generate(now)
+					return nil
+				}
+			}
 			var werr error
 			if len(e.pendingAck) > 0 {
 				e.combineBuf = append(append(e.combineBuf[:0], e.pendingAck...), batch...)
@@ -647,6 +670,7 @@ func (d *driver) runEpoll(clients []*client) (runErr error) {
 	}
 	defer unix.Close(epfd)
 	l := &epLoop{d: d, clients: clients, epfd: epfd, shortRead: os.Getenv("CONTINUUM_SHORT_READ") == "1", dynamicOut: os.Getenv("CONTINUUM_DYNAMIC_OUT") == "1", bucketTimers: os.Getenv("CONTINUUM_VERIFIER_BUCKETS") == "1", scratch: make([]byte, 64<<10), payload: make([]byte, d.cfg.Payload), frame: make([]byte, 0, cp.HeaderSize+d.cfg.Payload), ackFrame: make([]byte, 0, cp.HeaderSize+32)}
+	l.lateCoalesce = os.Getenv("CONTINUUM_VERIFIER_LATE_COALESCE") == "1"
 	if os.Getenv("CONTINUUM_LOADGEN_TRACE") == "1" {
 		l.tr = &loopTrace{}
 	}
@@ -773,6 +797,9 @@ func (d *driver) runEpoll(clients []*client) (runErr error) {
 		// A large ready burst cannot monopolize all subsequent timer slots.
 		if tr != nil {
 			readyStart = time.Now()
+		}
+		if l.lateCoalesce {
+			l.lateCoalesceBudget = 32
 		}
 		rrDone = int64(l.serviceQueue(true))
 		rwDone = int64(l.serviceQueue(false))

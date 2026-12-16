@@ -1,0 +1,72 @@
+name: Verifier catch-up diagnostic
+on:
+  push:
+    branches: [perf/verifier-catchup-diagnostic]
+permissions:
+  contents: read
+jobs:
+  tcp:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        catchup: ['0', '1']
+        repeat: [1, 2]
+    env:
+      CONTINUUM_VERIFIER_LATE_COALESCE: ${{ matrix.catchup }}
+      CONTINUUM_SHORT_READ: '1'
+      CONTINUUM_DYNAMIC_OUT: '1'
+      CONTINUUM_BUCKET_TIMERS: '1'
+      CONTINUUM_VERIFIER_BUCKETS: '1'
+      CONTINUUM_BATCH_COUNTERS: '1'
+      CONTINUUM_SNAPSHOT_ARENA: '1'
+      CONTINUUM_PIPELINE_PREPARE: '1'
+      CONTINUUM_INDEXED_SESSIONS: '1'
+      CONTINUUM_MIGRATION_WORKERS: '2'
+      CONTINUUM_MIGRATION_BATCH: '64'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Validate and build
+        shell: bash
+        run: |
+          set -euo pipefail
+          go test -race ./...
+          go vet ./...
+          bin="$RUNNER_TEMP/bin"
+          mkdir -p "$bin" "$RUNNER_TEMP/continuum-results"
+          for app in continuum loadgen bench; do go build -o "$bin/$app" "./cmd/$app"; done
+      - name: Real TCP diagnostic (not 1M acceptance)
+        shell: bash
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/bin"
+          out="$RUNNER_TEMP/continuum-results"
+          target=12000
+          nofile="$(ulimit -n)"
+          if [[ "$nofile" != unlimited ]] && (( nofile < target+1024 )); then
+            echo "FAIL: inadequate per-process descriptor limit"; exit 1
+          fi
+          if [[ -r /proc/sys/net/netfilter/nf_conntrack_max && -r /proc/sys/net/netfilter/nf_conntrack_count ]]; then
+            max="$(cat /proc/sys/net/netfilter/nf_conntrack_max)"
+            count="$(cat /proc/sys/net/netfilter/nf_conntrack_count)"
+            if (( max > 0 && count+target+4096 >= max )); then
+              echo "FAIL: inadequate conntrack headroom"; exit 1
+            fi
+          fi
+          mapfile -t cpus < <(python3 -c 'import os; print(*sorted(os.sched_getaffinity(0)),sep=chr(10))')
+          (( ${#cpus[@]} >= 4 )) || { echo 'FAIL: four CPUs required'; exit 1; }
+          for f in /proc/net/sockstat /proc/net/netstat /proc/meminfo /proc/stat; do cat "$f" > "$out/before-${f##*/}"; done
+          timeout --kill-after=5s 100s "$bin/bench" -window-progress -conns "$target"             -rate 1 -payload 128 -duration 30s -warmup 5s -defer-traffic             -upgrades 5 -connect-rate 2500 -reactors 2 -loadgen-shards 2 -loadgen-epoll             -server-procs 2 -loadgen-procs 1 -server-cpus "${cpus[0]},${cpus[1]}"             -loadgen-cpus "${cpus[2]},${cpus[3]}"             -listen 127.0.0.1:9200 -admin 127.0.0.1:9201 -loadgen-admin 127.0.0.1:9301             -server-bin "$bin/continuum" -loadgen-bin "$bin/loadgen" -out "$out" -tag tcp12k             2>&1 | tee "$out/console.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: verifier-catchup-${{ matrix.catchup }}-${{ matrix.repeat }}
+          path: ${{ runner.temp }}/continuum-results
+          retention-days: 5

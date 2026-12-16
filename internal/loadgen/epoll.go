@@ -91,6 +91,7 @@ type epClient struct {
 	token                                        int32
 	dataRemaining                                int
 	dataStarted                                  int64
+	batchingAck                                  bool
 }
 
 type epLoop struct {
@@ -107,6 +108,7 @@ type epLoop struct {
 	dynamicOut               bool
 	scratch                  []byte
 	payload, frame, ackFrame []byte
+	ackBatch                 []byte
 	ackPayload               [32]byte
 	tr                       *loopTrace
 }
@@ -259,6 +261,10 @@ func (e *epClient) send(b []byte) error {
 	if e.fd < 0 {
 		return errors.New("epoll verifier closed")
 	}
+	if e.batchingAck {
+		e.owner.ackBatch = append(e.owner.ackBatch, b...)
+		return nil
+	}
 	if len(e.out) > 0 {
 		return e.appendOut(b)
 	}
@@ -347,7 +353,7 @@ func (e *epClient) flush() error {
 
 // Do not close until all queued ACKs have entered TCP and peer FIN arrived.
 func (e *epClient) finishWrite() error {
-	if !e.endPending || len(e.out) > 0 {
+	if !e.endPending || len(e.out) > 0 || e.batchingAck {
 		return nil
 	}
 	if !e.writeFinished {
@@ -411,7 +417,34 @@ func (e *epClient) deliver(h cp.Header, p []byte) bool {
 	c.ackFrame = nil
 	return ok
 }
+// consume parses every frame in one read chunk. ACK frames produced while
+// parsing the same chunk are coalesced into a single write: a verifier that
+// has fallen behind reads several frames at once, and per-frame writes would
+// turn that backlog into proportional syscall amplification.
 func (e *epClient) consume(b []byte) error {
+	l := e.owner
+	l.ackBatch = l.ackBatch[:0]
+	e.batchingAck = true
+	err := e.consumeFrames(b)
+	e.batchingAck = false
+	if batch := l.ackBatch; len(batch) > 0 {
+		l.ackBatch = batch[:0]
+		if e.fd >= 0 {
+			if werr := e.send(batch); werr != nil && err == nil {
+				err = werr
+			}
+		}
+	}
+	// A FIN must never overtake ACKs that were buffered for this read chunk.
+	if e.endPending && e.fd >= 0 {
+		if ferr := e.finishWrite(); ferr != nil && err == nil {
+			err = ferr
+		}
+	}
+	return err
+}
+
+func (e *epClient) consumeFrames(b []byte) error {
 	for len(b) > 0 || len(e.partial) > 0 {
 		if len(e.partial) > 0 {
 			if len(e.partial) < cp.HeaderSize {

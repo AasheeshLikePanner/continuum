@@ -243,6 +243,33 @@ sides, avoid per-frame cost amplification), test verifier on a separate host
 noise, and use perf/kernel attribution (perf_event_paranoid=2 blocks kernel
 sampling without root).
 
+## 2026-12-16 per-CPU attribution and rejected shard pinning
+
+From the saved `d250k-mig0` diag samples (healthy 13-21 s vs degraded 26-48 s):
+
+- Softirq is almost entirely NET_RX: 1,027,584 softirq runs/s vs NET_TX 1,
+  TIMER 10,489, SCHED 7,172, RCU 2,745. `netstat`/`snmp` show InSegs 1,978,826
+  and OutSegs 1,978,770 per second for ~1M app frames/s, i.e. ~2 TCP segments
+  per app frame, with `RetransSegs` 55/s. The kernel receive path is the
+  dominant cost (system 23.2% + softirq 35.8% of 16 cores healthy vs 45.8% +
+  44.1% degraded; idle 32.9% -> 1.7%).
+- Per-CPU busy was already uneven inside the "isolated" halves: server CPUs
+  0-7 at 53-55%, verifier CPUs 8-11 at 64-71% and 12-15 at 81-88%. Those hot
+  verifier CPUs are where the collapse starts.
+- Degraded-state counters confirm TCP receive path regime change, not loss:
+  TCPRcvCoalesce 402->325,664/s, TCPHPHits 1,871->404,792/s,
+  DelayedACKs 479,138->142,877/s, DelayedACKLost 55->10,999/s,
+  TCPDSACKOldSent/Recv and TCPLossProbes 55->10,999/s, memory PSI 0.0.
+
+Rejected experiment: per-shard CPU pinning (`shardCPUs` in cmd/bench assigning
+one CPU per loadgen shard when the CPU list has >= shards entries). Run
+`d250k-mig0-pin` (250K, no upgrade, non-traced, 40 s) failed worse than the
+shared-mask baseline: combined 472,714 msgs/s, client acked 227,885/s,
+retention min 0.0%, ACK p99 5000 ms bucket, max_recv_gap 2.506 s. Pinning a
+shard to one CPU removes scheduler slack and prevents rebalancing when that
+CPU is interrupted by host activity. Reverted; do not retry without a
+dedicated host.
+
 ## Research notes (2026-12-16)
 
 - LWN, "io_uring: multishot recv" — https://lwn.net/Articles/899498/ —

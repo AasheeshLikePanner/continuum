@@ -1,13 +1,18 @@
 package reactor
 
+import "github.com/aasheesh/continuum/internal/protocol"
+
 // Spread sequential session IDs across the entire period, rather than
-// clustering timers within a few microseconds.
+// clustering timers within a few microseconds. The verifier derives the same
+// absolute slot grid over CLOCK_MONOTONIC (see protocol.TimerPhase), so the
+// two directions' DATA slots sit a small fixed lead apart and a pending ACK
+// can ride behind the slot-owning DATA frame.
 func timerPhase(id, interval uint64) int64 {
-	z := id + 0x9e3779b97f4a7c15
-	z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9
-	z = (z ^ (z >> 27)) * 0x94d049bb133111eb
-	z ^= z >> 31
-	return int64(z % interval)
+	return protocol.TimerPhase(id, int64(interval))
+}
+
+func alignSlot(now, phase int64, interval uint64) int64 {
+	return protocol.AlignSlot(now, phase, int64(interval))
 }
 
 // Preserve the original phase when late. Never resynchronize sessions at

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	cp "github.com/aasheesh/continuum/internal/clientproto"
+	"github.com/aasheesh/continuum/internal/protocol"
 	"golang.org/x/sys/unix"
 	"net"
 	"os"
@@ -92,6 +93,9 @@ type epClient struct {
 	dataRemaining                                int
 	dataStarted                                  int64
 	batchingAck                                  bool
+	pendingAck                                   []byte
+	combineBuf                                   []byte
+	deferring                                    bool
 }
 
 type epLoop struct {
@@ -110,6 +114,7 @@ type epLoop struct {
 	payload, frame, ackFrame []byte
 	ackBatch                 []byte
 	ackPayload               [32]byte
+	stopping                 bool
 	tr                       *loopTrace
 }
 
@@ -261,6 +266,10 @@ func (e *epClient) send(b []byte) error {
 	if e.fd < 0 {
 		return errors.New("epoll verifier closed")
 	}
+	if e.deferring && e.canDeferAck(monoNow()) {
+		e.pendingAck = append(e.pendingAck, b...)
+		return nil
+	}
 	if e.batchingAck {
 		e.owner.ackBatch = append(e.owner.ackBatch, b...)
 		return nil
@@ -356,6 +365,12 @@ func (e *epClient) finishWrite() error {
 	if !e.endPending || len(e.out) > 0 || e.batchingAck {
 		return nil
 	}
+	if err := e.flushPendingAck(); err != nil {
+		return err
+	}
+	if len(e.out) > 0 {
+		return nil
+	}
 	if !e.writeFinished {
 		if err := unix.Shutdown(e.fd, unix.SHUT_WR); err != nil {
 			return fmt.Errorf("verifier half-close: %w", err)
@@ -367,6 +382,33 @@ func (e *epClient) finishWrite() error {
 	}
 	return nil
 }
+const ackDeferWindow = int64(15 * 1000 * 1000)
+
+// canDeferAck holds a verifier ACK for a few milliseconds until this
+// connection's own DATA slot fires, so the ACK and DATA leave in one write.
+// The wait never exceeds ackDeferWindow and is skipped while draining or when
+// the socket already has queued output.
+func (e *epClient) canDeferAck(now int64) bool {
+	if e.owner == nil || e.owner.stopping || e.endPending || e.blocked || len(e.out) > 0 {
+		return false
+	}
+	d := e.next - now
+	return d > 0 && d <= ackDeferWindow
+}
+
+func (e *epClient) flushPendingAck() error {
+	if len(e.pendingAck) == 0 || e.fd < 0 {
+		return nil
+	}
+	b := e.pendingAck
+	e.pendingAck = e.pendingAck[:0]
+	saved := e.deferring
+	e.deferring = false
+	err := e.send(b)
+	e.deferring = saved
+	return err
+}
+
 func (e *epClient) generate(now int64) {
 	c := e.c
 	interval := int64(c.interval)
@@ -378,6 +420,11 @@ func (e *epClient) generate(now int64) {
 	}
 	if len(e.out) > 0 || len(c.inflight) >= 64 {
 		c.m.MissedSchedules.Add(missed + 1)
+		if err := e.flushPendingAck(); err != nil {
+			c.m.WriteErrors.Add(1)
+			c.fail(err)
+			return
+		}
 	} else {
 		c.m.MissedSchedules.Add(missed)
 		c.m.ScheduleLag.Observe(now - e.next)
@@ -391,7 +438,15 @@ func (e *epClient) generate(now int64) {
 		e.dataStarted = monoNow()
 		e.dataRemaining = len(frame)
 		l.pendingData++
-		if err := e.send(frame); err != nil {
+		if len(e.pendingAck) > 0 {
+			e.combineBuf = append(append(e.combineBuf[:0], e.pendingAck...), frame...)
+			e.pendingAck = e.pendingAck[:0]
+			if err := e.send(e.combineBuf); err != nil {
+				c.m.WriteErrors.Add(1)
+				c.fail(err)
+				return
+			}
+		} else if err := e.send(frame); err != nil {
 			c.m.WriteErrors.Add(1)
 			c.fail(err)
 			return
@@ -412,7 +467,9 @@ func (e *epClient) deliver(h cp.Header, p []byte) bool {
 	// unwritten tail, so no client retains the shared buffer.
 	c.ackPayload = l.ackPayload[:]
 	c.ackFrame = l.ackFrame[:0]
+	e.deferring = h.Type == cp.TypeData
 	ok := c.handleFrame(h, p, monoNow())
+	e.deferring = false
 	c.ackPayload = nil
 	c.ackFrame = nil
 	return ok
@@ -430,7 +487,15 @@ func (e *epClient) consume(b []byte) error {
 	if batch := l.ackBatch; len(batch) > 0 {
 		l.ackBatch = batch[:0]
 		if e.fd >= 0 {
-			if werr := e.send(batch); werr != nil && err == nil {
+			var werr error
+			if len(e.pendingAck) > 0 {
+				e.combineBuf = append(append(e.combineBuf[:0], e.pendingAck...), batch...)
+				e.pendingAck = e.pendingAck[:0]
+				werr = e.send(e.combineBuf)
+			} else {
+				werr = e.send(batch)
+			}
+			if werr != nil && err == nil {
 				err = werr
 			}
 		}
@@ -569,12 +634,10 @@ func (l *epLoop) service(e *epClient, read, write, allowShort bool) {
 		}
 	}
 }
+// epPhase returns the verifier DATA phase from the same per-session slot grid
+// the server uses (see protocol.TimerPhase).
 func epPhase(id uint64, interval int64) int64 {
-	x := id ^ 0x6a09e667f3bcc909
-	x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9
-	x = (x ^ (x >> 27)) * 0x94d049bb133111eb
-	x ^= x >> 31
-	return int64(x % uint64(interval))
+	return protocol.TimerPhase(id, interval)
 }
 func (d *driver) runEpoll(clients []*client) (runErr error) {
 	epfd, err := unix.EpollCreate1(unix.EPOLL_CLOEXEC)
@@ -637,7 +700,7 @@ func (d *driver) runEpoll(clients []*client) (runErr error) {
 				now := monoNow()
 				for _, c := range clients {
 					if c.ep.fd >= 0 {
-						c.ep.next = now + epPhase(c.session, int64(c.interval))
+						c.ep.next = protocol.AlignSlot(now, epPhase(c.session, int64(c.interval)), int64(c.interval))
 						c.window.origin = c.ep.next
 						l.updateTimer(c.ep)
 					}
@@ -649,8 +712,18 @@ func (d *driver) runEpoll(clients []*client) (runErr error) {
 			select {
 			case <-d.stopSend:
 				stopping = true
+				l.stopping = true
 				d.stopRequested.Store(true)
 				stopDeadline = time.Now().Add(60 * time.Second)
+				for _, c := range clients {
+					if c == nil || c.ep == nil {
+						continue
+					}
+					if err := c.ep.flushPendingAck(); err != nil {
+						c.m.WriteErrors.Add(1)
+						c.fail(err)
+					}
+				}
 			default:
 			}
 		}

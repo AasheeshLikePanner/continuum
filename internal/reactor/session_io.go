@@ -203,15 +203,43 @@ func (r *Reactor) generateData(s *Session, now int64) {
 	if s.closed || s.removed || s.State.Drain() || s.State.PeerClosed() || !s.State.Welcomed() {
 		return
 	}
+	// An ACK deferred for this slot (see canDeferAck) rides in the same TCP
+	// write ahead of the DATA frame.
+	combine := s.State.PendingAck() && s.State.ExpectedIn > 0
+	var acked uint64
+	var ackRecv int64
+	if combine {
+		acked = s.State.ExpectedIn - 1
+		ackRecv = s.lastRecvAt
+		if ackRecv == 0 || ackRecv > now {
+			ackRecv = now
+		}
+	}
 	if s.State.Out != nil && len(s.State.Out) >= r.cfg.OutHigh {
 		r.advanceDataSlot(s, now, false)
+		if combine {
+			r.flushAck(s)
+		}
 		return
 	}
 	if s.State.Out == nil && r.stats.Counters.QueuedBytes.Load() > r.cfg.GlobalQueuedMax {
 		r.advanceDataSlot(s, now, false)
+		if combine {
+			r.flushAck(s)
+		}
 		return
 	}
-	frame, digest, ok := protocol.AppendDataFrame(r.frameBuf[:0], s.SessionID, s.State.NextOut, protocol.DirServerToClient, r.cfg.PayloadBytes, s.State.OutDigest)
+	frame := r.frameBuf[:0]
+	if combine {
+		payload := protocol.AckPayload{
+			Sequence:   acked,
+			Digest:     s.State.AckDigest,
+			RecvMonoNs: ackRecv,
+			AckMonoNs:  now,
+		}.Encode()
+		frame = protocol.AppendFrame(frame, protocol.TypeAck, 0, s.SessionID, acked, payload)
+	}
+	frame, digest, ok := protocol.AppendDataFrame(frame, s.SessionID, s.State.NextOut, protocol.DirServerToClient, r.cfg.PayloadBytes, s.State.OutDigest)
 	if !ok {
 		r.closeSession(s, "invalid configured payload size")
 		return
@@ -221,11 +249,20 @@ func (r *Reactor) generateData(s *Session, now int64) {
 			return
 		}
 		r.advanceDataSlot(s, now, false)
+		if combine {
+			r.flushAck(s)
+		}
 		return
+	}
+	if combine {
+		s.State.LastAckSent = acked
+		s.State.SetFlag(session.FlagPendingAck, false)
+		r.addAcksSent(1)
+		r.stats.Counters.CombinedWrites.Add(1)
 	}
 	s.State.OutDigest = digest
 	s.State.NextOut++
-	s.State.SetFlag(session.FlagFinalAckVerified,false)
+	s.State.SetFlag(session.FlagFinalAckVerified, false)
 	r.addServerFrames(1)
 
 	r.advanceDataSlot(s, now, true)
@@ -303,8 +340,11 @@ func (r *Reactor) flushAck(s *Session) {
 		s.State.SetFlag(session.FlagPendingAck, false)
 		return
 	}
-	acked := s.State.ExpectedIn - 1
 	now := monoNow()
+	if r.canDeferAck(s, now) {
+		return
+	}
+	acked := s.State.ExpectedIn - 1
 	recv := s.lastRecvAt
 	if recv == 0 || recv > now {
 		recv = now
@@ -343,6 +383,29 @@ func (r *Reactor) flushAck(s *Session) {
 		r.advanceDataSlot(s,now,true)
 		r.stats.Counters.CombinedWrites.Add(1)
 	}
+}
+
+const combineDeferWindow = int64(15 * 1000 * 1000)
+
+// canDeferAck holds a pending acknowledgement for a few milliseconds until
+// this session's own DATA slot fires, so the ACK and DATA leave in one write.
+// The wait never exceeds combineDeferWindow, the slot is already armed and the
+// session is unblocked and drained of queued output.
+func (r *Reactor) canDeferAck(s *Session, now int64) bool {
+	if !r.cfg.CombineDueData || s.closed || s.removed || s.draining || s.State.Drain() || s.State.PeerClosed() || !s.State.Welcomed() || s.migratedPending || s.readPaused || s.writeBlocked || len(s.State.Out) != 0 {
+		return false
+	}
+	if s.State.NextSendAt <= now || s.State.NextSendAt-now > combineDeferWindow {
+		return false
+	}
+	if r.cfg.BucketTimers {
+		if s.timerBucket == nil {
+			return false
+		}
+	} else if s.timerIndex < 0 {
+		return false
+	}
+	return r.stats.Counters.QueuedBytes.Load() <= r.cfg.GlobalQueuedMax
 }
 
 func(r *Reactor)canCombineDue(s *Session,now int64,ackSize int)bool{

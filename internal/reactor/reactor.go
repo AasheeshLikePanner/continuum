@@ -208,7 +208,7 @@ func New(cfg Config, stats *telemetry.Server) (*Reactor, error) {
 		sessions: sessionTable{indexed:cfg.IndexedSessions},
 		nextGen:  1,
 		scratch:  make([]byte, cfg.ScratchSize),
-		frameBuf: make([]byte, 0, protocolFrameCap(cfg)),
+		frameBuf: make([]byte, 0, protocolFrameCap(cfg)+60),
 	}
 	return r, nil
 }
@@ -915,7 +915,7 @@ func (r *Reactor) armTraffic() {
 	now := monoNow()
 	for _, s := range r.sessions.each {
 		if !s.closed && !s.removed && !s.draining && s.State.Welcomed() && !s.State.PeerClosed() {
-			s.State.NextSendAt = now + timerPhase(s.SessionID, s.State.IntervalNanos)
+			s.State.NextSendAt = alignSlot(now, timerPhase(s.SessionID, s.State.IntervalNanos), s.State.IntervalNanos)
 			r.updateTimer(s)
 		}
 	}

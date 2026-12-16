@@ -104,6 +104,67 @@ allocation-heavy epoll verifier path and fixed client-side capacity; lifted the
 500K server-only direction from 207K to 367K DATA/s. Committed after
 `go vet ./...` and `go test ./...` passed.
 
+## 2026-12-16 isolated-CPU 250K reproduction and verifier loop trace
+
+Clean host, server pinned to CPUs 0-7 (GOMAXPROCS=8, 8 reactors), verifier
+pinned to CPUs 8-15 (8 epoll shards, GOMAXPROCS=1), 1 live upgrade, 30 s.
+All correctness, FD, drain, retention (100.3%) and handoff gates pass
+(p99 15.00 ms, max 23.44 ms, server RSS 151.1 MiB, violations 0,
+clean ends 250000/250000). Failing gates:
+
+- ACK p99 1500 ms bucket (gate <100 ms)
+- per-connection in-window delivery: min_received 28 vs 29, max receive gap 1.857 s
+- absolute client ACK rate 244,370/s and server delivery rate 244,915/s (gate >=247,500/s)
+
+Host during steady traffic: ~9.2 of 16 cores busy (server ~2.7 cores,
+verifier ~3.3 cores), CPU PSI some avg60 <=0.11. The server is not
+starved: its Go run-queue latency p99 is 2.6 ms. The verifier shards are:
+Go run-queue latency p99 402 ms; client `schedule_lag` p50 1-2 ms,
+p95 400-500 ms, ~18% of sends delayed >300 ms. Write syscall latency stays
+p99 50 us and EAGAIN/queued bytes are 0, so this is not socket backpressure.
+
+### Hypotheses ruled out (do not repeat)
+
+- **GC concurrent marking on GOMAXPROCS=1**: `GOGC=off` run (`r250k-nogc`)
+  still failed with ACK p99 2000 ms bucket, max receive gap 2.46 s and
+  verifier sched p99 335 ms at `gc_count=0`. Disabling GC also grew server
+  RSS to 856.8 MiB. Not GC.
+- **Host CPU oversubscription alone**: isolating CPUs 0-7 / 8-15 did not
+  remove the tail (ACK p99 1500 ms bucket vs 1000 ms bucket unpinned).
+
+### Live verifier loop trace (`/debug/loop`, CONTINUUM_LOADGEN_TRACE=1)
+
+Steady state per shard (31,250 connections):
+
+- 4,150 iterations/s (~240 us/iteration); 31,250 timers/s; 62,500 epoll
+  events/s; 62,570 read syscalls/s (read_short ~1 per read, ~108 B/read);
+  62,645 write syscalls/s; 0 EAGAIN, 0 queued bytes, 0 ready-queue backlog.
+- Wall split: timer phase 35.5%, event phase 34.2%, epoll wait 30.4%,
+  ready queues 0.1%; iteration_ns ~100.2% of wall. The verifier loop has
+  no idle headroom at 31,250 connections/shard.
+
+During the upgrade (t=19.8-21.9 s): iterations drop to ~1,100/s, events rise
+to 65-77K/s, event phase 51-55% of wall, timers remain on schedule at
+31.1K/s, host busy peaks 14.7-15.1/16 cores.
+
+Starting ~10 s after upgrade completion (t=31.9 s) and persisting to
+stop-sending: host busy jumps from 9 to 13-15/16 cores; per-CPU averages on
+both CPU halves hit 88-98%; server sys time 2.0 -> 3.0-3.6 cores; verifier
+iterations collapse to 400-500/s; timers stay ~30.6K/s but events drop to
+27-29K/s (ACK counter falls behind); timer/event phases are 51%/45% of wall
+and epoll wait is 3%; per-event cost roughly triples (~5.5 -> ~16 us) with
+zero queue backlog and unchanged workload. The late-run system-wide CPU
+inflation is not yet explained: kernel/softirq or other host work rises on
+both CPU sets (~6 unaccounted busy cores). Not caused by GC or by verifier
+queueing. Next measurement: capture `/proc/net/snmp`, `/proc/net/netstat`,
+`/proc/softirqs`, TCP retransmits and conntrack counters during the first
+40 s; note `nf_conntrack_count` was 239,558 of 262,144 before this run.
+
+Back-to-back 250K runs contaminate establishment: one traced run started
+~3 minutes after a previous 250K run failed with 1057 violations at
+239,450/250,000 connections; the same command succeeded after the
+conntrack/TIME_WAIT state cleared. Wait for cleanup or use a fresh host.
+
 ## Research notes (2026-12-16)
 
 - LWN, "io_uring: multishot recv" — https://lwn.net/Articles/899498/ —

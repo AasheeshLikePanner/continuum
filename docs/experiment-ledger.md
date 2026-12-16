@@ -19,6 +19,36 @@ Server and verifier share the same host, so CPU accounting is host-wide.
 100K at the canonical 1 Hz/direction rate is proven. Smaller runs (5K-50K) are
 only for unit-level regression and are not progress toward 1M.
 
+## 2026-12-16 advancement to 250K
+
+| Run | Conns | Upgrades | Combined DATA/s (of offered) | Retention | Worst handoff p99 | ACK p99 | Result |
+|---|---:|---:|---|---:|---:|---:|---|
+| `r250k-mig1` | 250,000 | 1 | 500,603 / 500,000 | 99.9% | 20.00 ms | 1000 ms bucket | All gates pass except ACK p99 (<100 ms) |
+
+`r250k-mig1` (commit `d524cd0`, 8 reactors, 8 epoll loadgen shards, same
+16-core host) delivered 100% of offered bidirectional DATA; every correctness,
+drain, FD and migration gate passed (handoff max 22.48 ms, server RSS 153 MiB).
+Only ACK p99 failed (last histogram bucket 750-1000 ms).
+
+Bottleneck evidence from the verifier report (`r250k-loadgen-0.json`):
+- Client DATA `schedule_lag`: p50 2 ms, p95 20 ms, p99 200 ms, p999 300 ms,
+  max 277 ms.
+- Go runtime scheduling latency inside the verifier: p99 134 ms, p999 268 ms.
+- ACK latency is measured from the client's intended slot time, so the
+  verifier's own write lateness alone exceeds the 100 ms ACK gate.
+- Server delivered all DATA, handshake and ACK verification had zero errors,
+  and handoff was 20 ms. The 250K tail is verifier scheduling contention on a
+  16-core host shared by 8 locked server reactor threads and 8 verifier shard
+  loops (plus Go GC/softirq), not server throughput, migration or memory.
+
+Follow-up attempts: `r250k-aff` (disjoint CPU sets) and `r250k-r6s6`
+(6 reactors + 6 shards) both failed *during establishment* with 948/1531
+verification violations at ~193-239K connections. The CI workflow already
+documents that repeated large runs on one host leave conntrack/TIME_WAIT
+state that contaminates establishment. Both started within 1-3 minutes of a
+250K run and are treated as environment-contaminated, not as evidence about
+affinity or shard count. Repeat only on a fresh host or after full teardown.
+
 ## Scale experiments
 
 | Run | Conns | Upgrades | Combined DATA/s (of offered) | Server RSS | Outcome |
@@ -78,9 +108,11 @@ allocation-heavy epoll verifier path and fixed client-side capacity; lifted the
 
 1. **CPU per DATA across server+verifier is the 500K→1M wall** on one 16-core
    host. Both processes share the same cores.
-2. **ACK latency tail at 250K** (3 s bucket) appears even with zero upgrades and
-   full DATA delivery; not a migration problem. Suspect verifier event-loop
-   scheduling and/or per-socket write/ACK queueing under saturation.
+2. **ACK latency tail at 250K** is measured verifier write lateness: the
+   2026-12-16 run shows client `schedule_lag` p99 200 ms against the 100 ms ACK
+   gate while DATA delivery was 100% and handoff 20 ms. Fix by reducing host
+   thread oversubscription (fresh-host runs, separate verifier hosts, GC and
+   loop-thread placement), not by changing server ACK behavior.
 3. **Kernel socket memory floor**: prior 6K-connection idle probe measured
    ~3.7 KB per endpoint; 1M server endpoints alone are ~3.5–3.7 GiB before
    buffers, packet queues, and process overlap. The ~4 GiB objective requires

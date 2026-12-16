@@ -165,6 +165,84 @@ Back-to-back 250K runs contaminate establishment: one traced run started
 239,450/250,000 connections; the same command succeeded after the
 conntrack/TIME_WAIT state cleared. Wait for cleanup or use a fresh host.
 
+## 2026-12-16 controlled no-migration experiment and root-cause instrumentation
+
+Added `scripts/scale_diag.py`: timestamp-aligned sampler of `/proc/stat` fields and
+per-CPU load, `/proc/softirqs`, `/proc/net/softnet_stat`, `/proc/net/snmp`,
+`/proc/net/netstat`, `/proc/net/stat/nf_conntrack`, conntrack count, sockstat,
+per-comm CPU/RSS/context switches for every process including kernel threads,
+per-thread CPU/schedstat, loadgen `/debug/loop` and server `/stats`. The script
+refuses to start until leftover bench processes, conntrack count (<5000) and
+TCP TIME_WAIT (<5000) have drained.
+
+Controlled comparison (250K, 40s, CPUs 0-7 server / 8-15 verifier):
+
+| Run | Upgrades | Transition | Outcome |
+|---|---:|---|---|
+| `d250k-mig0` | 0 | t≈22 s (~10 s after traffic arm) | degraded; ACK p99 3000 ms bucket; 0 violations |
+| `d250k-mig1` | 1 | t≈26 s (upgrade request) | degraded; ACK p99 2000 ms bucket; 0 violations |
+
+The degradation is **not migration-induced**: the no-migration run degrades
+identically once a transient tips the already-loaded host. In `d250k-mig0` the
+transition coincides with a host desktop process spike (`node` 1.37 cores, RSS
+2.2 GB at t=22.2 s); in `d250k-mig1` the migration CPU spike is the trigger.
+Pinning CPUs 0-7 / 8-15 does not isolate them from other host tasks
+(msedge/gnome/node/python use 0.5-1.5 cores on all CPUs).
+
+Healthy vs degraded steady state (`d250k-mig0`, 1 s diag samples):
+
+| Metric | Healthy (13-21 s) | Degraded (26-48 s) |
+|---|---:|---:|
+| host busy cores (of 16) | 10.16 | 14.17 |
+| /proc/stat system % | 20.9 | 38.3 |
+| /proc/stat softirq % | 35.4 | 41.7 |
+| continuum cores | 2.79 | 3.60 |
+| loadgen cores | 3.48 | 3.85 |
+| socket `TCP.mem` (pages) | 20,435 (~80 MiB) | 205,865 (~820 MiB) |
+| InSegs/s | 1,977,643 | 1,856,521 |
+| RetransSegs/s | 20.8 | 240 avg, bursts 10k-37k |
+| TCPRcvCoalesce/s | 402 | 322,497 |
+| TCPHPHits/s | 1,871 | 402,500 |
+| DelayedACKs/s | 479,138 | 145,273 |
+| conntrack count | ~250,500 | ~250,700 |
+| conntrack insert_failed/drop | 0 | 0 |
+
+- Conntrack occupancy is identical across the transition (250.5K of 262,144 max)
+  with zero insert_failed/drop: high occupancy alone is not the cause.
+- RetransSegs == TCPLossProbes == TCPDSACKOldSent/Recv (spurious RTO/TLP on
+  already-received data) plus `TCPRcvCoalesce` 800x and `TCPHPHits` 200x show
+  the kernel TCP receive path switched regime once frames queue in sockets.
+- Verifier loop (`/debug/loop`, shard 0): healthy ~3,900 iterations/s,
+  ~62.5K events/s (1 frame/read, 62.8K read + 62.8K write syscalls/s), wait
+  23-27%; degraded ~450 iterations/s, epoll_wait returns full 256-event batches,
+  25-32K events/s with 2-2.5 frames/read, wait 2-3%, event 43-47%, timer 50-52%.
+  Per-frame user cost is nearly unchanged; what amplifies is kernel cost per
+  syscall/packet once all 16 CPUs run at 85-95%.
+- Collapse mechanism: baseline healthy run already consumes ~10/16 cores (verifier
+  shards at ~75-80% of a core with only ~20-25% slack). Any transient (desktop
+  app, migration, GC, sampler) makes shards fall behind; queued frames grow
+  socket memory 10x, enabling TCP coalescing/retransmit/queueing cost, which
+  raises CPU further and locks in a saturated equilibrium at ~14-15/16 cores.
+
+### Implemented fix (commit 769df14)
+
+`internal/loadgen/epoll.go`: ACK frames produced while parsing one read chunk are
+coalesced into one write instead of one write + TCP segment per frame.
+`finishWrite` now holds back FIN while ACK batching is active and `consume`
+finishes writes after flushing; the first version sent FIN ahead of the final
+batched ACK causing `closed_protocol=1036` ("peer FIN without final cumulative
+ACK") at drain. After the fix `d250k-mig0-ackbatch2` has 0 verification
+violations and 0 protocol closes; degraded write syscalls dropped toward one
+per read, but the saturated equilibrium still occurs (busy 14.17, same
+TCP.mem/retransmit regime), so ACK batching alone does not create enough
+headroom.
+
+Next: cut per-message CPU further (fewer syscalls/packets per DATA on both
+sides, avoid per-frame cost amplification), test verifier on a separate host
+(`accept_million.py` SSH inventory) so server capacity is isolated from desktop
+noise, and use perf/kernel attribution (perf_event_paranoid=2 blocks kernel
+sampling without root).
+
 ## Research notes (2026-12-16)
 
 - LWN, "io_uring: multishot recv" — https://lwn.net/Articles/899498/ —

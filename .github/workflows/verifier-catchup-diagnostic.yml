@@ -1,4 +1,4 @@
-name: Verifier catch-up diagnostic
+name: Verifier catch-up 50K diagnostic
 on:
   push:
     branches: [perf/verifier-catchup-diagnostic]
@@ -48,7 +48,9 @@ jobs:
           set -euo pipefail
           bin="$RUNNER_TEMP/bin"
           out="$RUNNER_TEMP/continuum-results"
-          target=12000
+          target=50000
+          available=$(awk '$1=="MemAvailable:"{print $2}' /proc/meminfo)
+          (( available >= 10*1024*1024 )) || { echo 'FAIL: need 10 GiB available'; exit 1; }
           nofile="$(ulimit -n)"
           if [[ "$nofile" != unlimited ]] && (( nofile < target+1024 )); then
             echo "FAIL: inadequate per-process descriptor limit"; exit 1
@@ -63,7 +65,7 @@ jobs:
           mapfile -t cpus < <(python3 -c 'import os; print(*sorted(os.sched_getaffinity(0)),sep=chr(10))')
           (( ${#cpus[@]} >= 4 )) || { echo 'FAIL: four CPUs required'; exit 1; }
           for f in /proc/net/sockstat /proc/net/netstat /proc/meminfo /proc/stat; do cat "$f" > "$out/before-${f##*/}"; done
-          timeout --kill-after=5s 100s "$bin/bench" -window-progress -conns "$target"             -rate 1 -payload 128 -duration 30s -warmup 5s -defer-traffic             -upgrades 5 -connect-rate 2500 -reactors 2 -loadgen-shards 2 -loadgen-epoll             -server-procs 2 -loadgen-procs 1 -server-cpus "${cpus[0]},${cpus[1]}"             -loadgen-cpus "${cpus[2]},${cpus[3]}"             -listen 127.0.0.1:9200 -admin 127.0.0.1:9201 -loadgen-admin 127.0.0.1:9301             -server-bin "$bin/continuum" -loadgen-bin "$bin/loadgen" -out "$out" -tag tcp12k             2>&1 | tee "$out/console.log"
+          timeout --kill-after=5s 150s "$bin/bench" -window-progress -conns "$target"             -rate 1 -payload 128 -duration 60s -warmup 8s -defer-traffic             -upgrades 10 -connect-rate 4000 -reactors 2 -loadgen-shards 2 -loadgen-epoll             -server-procs 2 -loadgen-procs 1 -server-cpus "${cpus[0]},${cpus[1]}"             -loadgen-cpus "${cpus[2]},${cpus[3]}"             -listen 127.0.0.1:9200 -admin 127.0.0.1:9201 -loadgen-admin 127.0.0.1:9301             -server-bin "$bin/continuum" -loadgen-bin "$bin/loadgen" -out "$out" -tag tcp50k             2>&1 | tee "$out/console.log"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

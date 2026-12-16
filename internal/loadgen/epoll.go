@@ -3,401 +3,897 @@
 // Go dial workers, after which the original kernel socket is adopted here.
 package loadgen
 
-import(
+import (
 	"errors"
 	"fmt"
+	cp "github.com/aasheesh/continuum/internal/clientproto"
+	"golang.org/x/sys/unix"
 	"net"
 	"os"
+	"sync/atomic"
 	"time"
-	"golang.org/x/sys/unix"
-	cp "github.com/aasheesh/continuum/internal/clientproto"
+	"unsafe"
 )
 
-const epQueueLimit=64<<10
-const epGlobalQueueLimit=128<<20
+const epQueueLimit = 64 << 10
+const epGlobalQueueLimit = 128 << 20
 
-type epClient struct{
-	c *client
-	owner *epLoop
-	fd int
-	timerIndex int
-	bucket *verifierBucket
-	prev,nextTimer *epClient
-	next int64
-	out,partial []byte
-	blocked,readQueued,writeQueued,endPending bool
-	writeWatched bool
-	writeFinished,peerFIN bool
-	token int32
-	dataRemaining int
-	dataStarted int64
+// loopTrace is diagnostic-only instrumentation enabled with
+// CONTINUUM_LOADGEN_TRACE=1. It counts what the single event loop actually did
+// and how much wall time each phase consumed; it is nil in canonical runs.
+type loopTrace struct {
+	Iterations     atomic.Int64
+	Timers         atomic.Int64
+	Events         atomic.Int64
+	ReadyRead      atomic.Int64
+	ReadyWrite     atomic.Int64
+	EpollCalls     atomic.Int64
+	EpollZero      atomic.Int64
+	EpollEvents    atomic.Int64
+	EpollTimeoutMs atomic.Int64
+	ReadSyscalls   atomic.Int64
+	ReadData       atomic.Int64
+	ReadShort      atomic.Int64
+	ReadBytes      atomic.Int64
+	ReadFrames     atomic.Int64
+	WriteSyscalls  atomic.Int64
+	WriteBytes     atomic.Int64
+	WriteEAGAIN    atomic.Int64
+	WriteQueued    atomic.Int64
+	IterationNs    atomic.Int64
+	TimerNs        atomic.Int64
+	ReadyNs        atomic.Int64
+	WaitNs         atomic.Int64
+	EventNs        atomic.Int64
+	MaxReadyRead   atomic.Int64
+	MaxReadyWrite  atomic.Int64
+	MaxQueued      atomic.Int64
+	MaxPendingData atomic.Int64
 }
 
-type epLoop struct{
-	d *driver
-	clients []*client
-	epfd int
-	timers epTimers
-	buckets verifierBuckets
-	bucketTimers bool
-	readReady,writeReady []*epClient
-	queued int
-	pendingData int
-	shortRead bool
-	dynamicOut bool
-	scratch []byte
-	payload,frame,ackFrame []byte
-	ackPayload [32]byte
+func atomicMax(a *atomic.Int64, v int64) {
+	for {
+		m := a.Load()
+		if v <= m || a.CompareAndSwap(m, v) {
+			return
+		}
+	}
+}
+func (t *loopTrace) snapshot() map[string]int64 {
+	return map[string]int64{
+		"iterations": t.Iterations.Load(), "timers": t.Timers.Load(), "events": t.Events.Load(),
+		"ready_read": t.ReadyRead.Load(), "ready_write": t.ReadyWrite.Load(),
+		"epoll_calls": t.EpollCalls.Load(), "epoll_zero": t.EpollZero.Load(), "epoll_events": t.EpollEvents.Load(),
+		"epoll_timeout_ms": t.EpollTimeoutMs.Load(),
+		"read_syscalls":    t.ReadSyscalls.Load(), "read_data": t.ReadData.Load(), "read_short": t.ReadShort.Load(),
+		"read_bytes": t.ReadBytes.Load(), "read_frames": t.ReadFrames.Load(),
+		"write_syscalls": t.WriteSyscalls.Load(), "write_bytes": t.WriteBytes.Load(),
+		"write_eagain": t.WriteEAGAIN.Load(), "write_queued": t.WriteQueued.Load(),
+		"iteration_ns": t.IterationNs.Load(), "timer_ns": t.TimerNs.Load(), "ready_ns": t.ReadyNs.Load(),
+		"wait_ns": t.WaitNs.Load(), "event_ns": t.EventNs.Load(),
+		"max_ready_read": t.MaxReadyRead.Load(), "max_ready_write": t.MaxReadyWrite.Load(),
+		"max_queued": t.MaxQueued.Load(), "max_pending_data": t.MaxPendingData.Load(),
+	}
+}
+
+type epClient struct {
+	c                                            *client
+	owner                                        *epLoop
+	fd                                           int
+	timerIndex                                   int
+	bucket                                       *verifierBucket
+	prev, nextTimer                              *epClient
+	next                                         int64
+	out, partial                                 []byte
+	blocked, readQueued, writeQueued, endPending bool
+	writeWatched                                 bool
+	writeFinished, peerFIN                       bool
+	token                                        int32
+	dataRemaining                                int
+	dataStarted                                  int64
+}
+
+type epLoop struct {
+	d                        *driver
+	clients                  []*client
+	epfd                     int
+	timers                   epTimers
+	buckets                  verifierBuckets
+	bucketTimers             bool
+	readReady, writeReady    []*epClient
+	queued                   int
+	pendingData              int
+	shortRead                bool
+	dynamicOut               bool
+	scratch                  []byte
+	payload, frame, ackFrame []byte
+	ackPayload               [32]byte
+	tr                       *loopTrace
 }
 
 type epTimers []*epClient
-func(h epTimers)Len()int{return len(h)}
-func(h epTimers)Less(i,j int)bool{return h[i].next<h[j].next}
-func(h epTimers)Swap(i,j int){h[i],h[j]=h[j],h[i];h[i].timerIndex=i;h[j].timerIndex=j}
-func(h *epTimers)Push(x any){e:=x.(*epClient);e.timerIndex=len(*h);*h=append(*h,e)}
-func(h *epTimers)Pop()any{a:=*h;n:=len(a)-1;e:=a[n];a[n]=nil;*h=a[:n];e.timerIndex=-1;return e}
 
-func takeTCPFD(conn net.Conn)(int,error){
-	tc,ok:=conn.(*net.TCPConn)
-	if !ok{return -1,errors.New("epoll: expected TCP")}
+func (h epTimers) Len() int           { return len(h) }
+func (h epTimers) Less(i, j int) bool { return h[i].next < h[j].next }
+func (h epTimers) Swap(i, j int)      { h[i], h[j] = h[j], h[i]; h[i].timerIndex = i; h[j].timerIndex = j }
+func (h *epTimers) Push(x any)        { e := x.(*epClient); e.timerIndex = len(*h); *h = append(*h, e) }
+func (h *epTimers) Pop() any {
+	a := *h
+	n := len(a) - 1
+	e := a[n]
+	a[n] = nil
+	*h = a[:n]
+	e.timerIndex = -1
+	return e
+}
+
+func takeTCPFD(conn net.Conn) (int, error) {
+	tc, ok := conn.(*net.TCPConn)
+	if !ok {
+		return -1, errors.New("epoll: expected TCP")
+	}
 	// The Go socket is already nonblocking. Duplicate its descriptor
 	// directly under RawConn's lifetime guard, instead of File() creating
 	// a temporary descriptor and changing its blocking mode.
-	raw,err:=tc.SyscallConn()
-	if err!=nil{return -1,err}
-	fd:=-1
+	raw, err := tc.SyscallConn()
+	if err != nil {
+		return -1, err
+	}
+	fd := -1
 	var dupErr error
-	if err=raw.Control(func(original uintptr){fd,dupErr=unix.FcntlInt(original,unix.F_DUPFD_CLOEXEC,0)});err!=nil{
-		if fd>=0{unix.Close(fd)}
-		return -1,err
+	if err = raw.Control(func(original uintptr) { fd, dupErr = unix.FcntlInt(original, unix.F_DUPFD_CLOEXEC, 0) }); err != nil {
+		if fd >= 0 {
+			unix.Close(fd)
+		}
+		return -1, err
 	}
-	if dupErr!=nil{return -1,dupErr}
-	flags,err:=unix.FcntlInt(uintptr(fd),unix.F_GETFL,0)
-	if err!=nil || flags&unix.O_NONBLOCK==0{
+	if dupErr != nil {
+		return -1, dupErr
+	}
+	flags, err := unix.FcntlInt(uintptr(fd), unix.F_GETFL, 0)
+	if err != nil || flags&unix.O_NONBLOCK == 0 {
 		unix.Close(fd)
-		return -1,fmt.Errorf("adopted TCP descriptor is not nonblocking: %v",err)
+		return -1, fmt.Errorf("adopted TCP descriptor is not nonblocking: %v", err)
 	}
-	if err=conn.Close();err!=nil{unix.Close(fd);return -1,err}
-	return fd,nil
+	if err = conn.Close(); err != nil {
+		unix.Close(fd)
+		return -1, err
+	}
+	return fd, nil
 }
 
-func endpointString(sa unix.Sockaddr)string{
-	switch a:=sa.(type){
-	case *unix.SockaddrInet4:return (&net.TCPAddr{IP:net.IP(a.Addr[:]),Port:a.Port}).String()
+func endpointString(sa unix.Sockaddr) string {
+	switch a := sa.(type) {
+	case *unix.SockaddrInet4:
+		return (&net.TCPAddr{IP: net.IP(a.Addr[:]), Port: a.Port}).String()
 	case *unix.SockaddrInet6:
-		zone:=""
-		if a.ZoneId!=0 {if i,err:=net.InterfaceByIndex(int(a.ZoneId));err==nil{zone=i.Name}}
-		return (&net.TCPAddr{IP:net.IP(a.Addr[:]),Port:a.Port,Zone:zone}).String()
+		zone := ""
+		if a.ZoneId != 0 {
+			if i, err := net.InterfaceByIndex(int(a.ZoneId)); err == nil {
+				zone = i.Name
+			}
+		}
+		return (&net.TCPAddr{IP: net.IP(a.Addr[:]), Port: a.Port, Zone: zone}).String()
 	}
 	return ""
 }
-func(e *epClient)sameIdentity()bool{
-	cookie,err:=unix.GetsockoptUint64(e.fd,unix.SOL_SOCKET,57)
-	if err!=nil || cookie!=e.c.clientCookie{return false}
-	local,err:=unix.Getsockname(e.fd);if err!=nil{return false}
-	remote,err:=unix.Getpeername(e.fd);if err!=nil{return false}
-	return endpointString(local)==e.c.localAddr && endpointString(remote)==e.c.remoteAddr
-}
-func(e *epClient)close(){
-	if e.fd<0{return}
-	if l:=e.owner;l!=nil{
-		_ = unix.EpollCtl(l.epfd,unix.EPOLL_CTL_DEL,e.fd,nil)
-		l.removeTimer(e)
-		l.queued-=len(e.out)
-		if e.dataRemaining>0{l.pendingData--}
+func (e *epClient) sameIdentity() bool {
+	cookie, err := unix.GetsockoptUint64(e.fd, unix.SOL_SOCKET, 57)
+	if err != nil || cookie != e.c.clientCookie {
+		return false
 	}
-	_ = unix.Close(e.fd);e.fd=-1;e.out=nil;e.partial=nil;e.dataRemaining=0
+	local, err := unix.Getsockname(e.fd)
+	if err != nil {
+		return false
+	}
+	remote, err := unix.Getpeername(e.fd)
+	if err != nil {
+		return false
+	}
+	return endpointString(local) == e.c.localAddr && endpointString(remote) == e.c.remoteAddr
+}
+func (e *epClient) close() {
+	if e.fd < 0 {
+		return
+	}
+	if l := e.owner; l != nil {
+		_ = unix.EpollCtl(l.epfd, unix.EPOLL_CTL_DEL, e.fd, nil)
+		l.removeTimer(e)
+		l.queued -= len(e.out)
+		if e.dataRemaining > 0 {
+			l.pendingData--
+		}
+	}
+	_ = unix.Close(e.fd)
+	e.fd = -1
+	e.out = nil
+	e.partial = nil
+	e.dataRemaining = 0
 }
 
 // Advance a DATA record only when the complete frame was accepted by TCP.
 // Cumulative acknowledgements can arrive after that point, never before it.
-func(e *epClient)written(n int){
-	if e.dataRemaining==0{return}
-	e.dataRemaining-=min(n,e.dataRemaining)
-	if e.dataRemaining!=0{return}
-	c:=e.c
-	now:=monoNow()
-	c.inflight[len(c.inflight)-1].sent=now
-	c.recordWindowSend(c.inflight[len(c.inflight)-1].intended,now)
+func (e *epClient) written(n int) {
+	if e.dataRemaining == 0 {
+		return
+	}
+	e.dataRemaining -= min(n, e.dataRemaining)
+	if e.dataRemaining != 0 {
+		return
+	}
+	c := e.c
+	now := monoNow()
+	c.inflight[len(c.inflight)-1].sent = now
+	c.recordWindowSend(c.inflight[len(c.inflight)-1].intended, now)
 	c.sent++
 	c.nextSend++
 	c.m.ClientSent.Add(1)
-	c.m.WriteLatency.Observe(now-e.dataStarted)
+	c.m.WriteLatency.Observe(now - e.dataStarted)
 	e.owner.pendingData--
 }
-func(e *epClient)appendOut(b []byte)error{
-	l:=e.owner
-	if len(e.out)+len(b)>epQueueLimit || l.queued+len(b)>epGlobalQueueLimit{return errors.New("epoll verifier output budget exceeded")}
-	e.out=append(e.out,b...);l.queued+=len(b)
+func (e *epClient) appendOut(b []byte) error {
+	l := e.owner
+	if len(e.out)+len(b) > epQueueLimit || l.queued+len(b) > epGlobalQueueLimit {
+		return errors.New("epoll verifier output budget exceeded")
+	}
+	e.out = append(e.out, b...)
+	l.queued += len(b)
 	return nil
 }
-func(e *epClient)watchWrite(on bool)error{
-	if !e.owner.dynamicOut || e.writeWatched==on{return nil}
-	events:=uint32(unix.EPOLLIN|unix.EPOLLOUT|unix.EPOLLRDHUP|unix.EPOLLET)
-	if !on{events &^= unix.EPOLLOUT}
-	ev:=unix.EpollEvent{Events:events,Fd:e.token}
-	if err:=unix.EpollCtl(e.owner.epfd,unix.EPOLL_CTL_MOD,e.fd,&ev);err!=nil{return err}
-	e.writeWatched=on
+func (e *epClient) watchWrite(on bool) error {
+	if !e.owner.dynamicOut || e.writeWatched == on {
+		return nil
+	}
+	events := uint32(unix.EPOLLIN | unix.EPOLLOUT | unix.EPOLLRDHUP | unix.EPOLLET)
+	if !on {
+		events &^= unix.EPOLLOUT
+	}
+	ev := unix.EpollEvent{Events: events, Fd: e.token}
+	if err := unix.EpollCtl(e.owner.epfd, unix.EPOLL_CTL_MOD, e.fd, &ev); err != nil {
+		return err
+	}
+	e.writeWatched = on
 	return nil
 }
-func(e *epClient)send(b []byte)error{
-	if e.fd<0{return errors.New("epoll verifier closed")}
-	if len(e.out)>0{return e.appendOut(b)}
-	for len(b)>0{
-		n,err:=unix.Write(e.fd,b)
-		if n>0{e.written(n);b=b[n:]}
-		if err==unix.EINTR{continue}
-		if err==unix.EAGAIN{e.blocked=true;if err:=e.watchWrite(true);err!=nil{return err};return e.appendOut(b)}
-		if err!=nil{return err}
-		if n==0{return errors.New("epoll write made no progress")}
+func (e *epClient) send(b []byte) error {
+	if e.fd < 0 {
+		return errors.New("epoll verifier closed")
 	}
-	return nil
-}
-func(e *epClient)flush()error{
-	if e.blocked || e.fd<0{return nil}
-	for i:=0;i<16 && len(e.out)>0;i++{
-		n,err:=unix.Write(e.fd,e.out)
-		if n>0{e.written(n);e.out=e.out[n:];e.owner.queued-=n}
-		if err==unix.EINTR{continue}
-		if err==unix.EAGAIN{e.blocked=true;return e.watchWrite(true)}
-		if err!=nil{return err}
-		if n==0{return errors.New("epoll flush made no progress")}
+	if len(e.out) > 0 {
+		return e.appendOut(b)
 	}
-	if len(e.out)==0{
-		e.out=nil
-		if err:=e.watchWrite(false);err!=nil{return err}
-		if e.endPending{return e.finishWrite()}
-	}else if !e.writeQueued{
-		e.writeQueued=true;e.owner.writeReady=append(e.owner.writeReady,e)
-	}
-	return nil
-}
-// Do not close until all queued ACKs have entered TCP and peer FIN arrived.
-func(e *epClient)finishWrite()error{
-	if !e.endPending || len(e.out)>0{return nil}
-	if !e.writeFinished{
-		if err:=unix.Shutdown(e.fd,unix.SHUT_WR);err!=nil{return fmt.Errorf("verifier half-close: %w",err)}
-		e.writeFinished=true
-	}
-	if e.peerFIN{e.c.finish(nil,true)}
-	return nil
-}
-func(e *epClient)generate(now int64){
-	c:=e.c
-	interval:=int64(c.interval)
-	next:=e.next+interval
-	missed:=int64(0)
-	if next<=now{missed=(now-next)/interval+1;next+=missed*interval}
-	if len(e.out)>0 || len(c.inflight)>=64{
-		c.m.MissedSchedules.Add(missed+1)
-	}else{
-		c.m.MissedSchedules.Add(missed)
-		c.m.ScheduleLag.Observe(now-e.next)
-		l:=e.owner
-		p:=l.payload[:c.payload]
-		cp.FillPayload(p,c.session,cp.DirClientToServer,c.nextSend)
-		frame:=cp.EncodeFrame(l.frame[:0],cp.TypeData,c.session,c.nextSend,p)
-		l.frame=frame[:0]
-		c.sentDigest=cp.DigestStep(c.sentDigest,c.nextSend,p)
-		c.inflight=append(c.inflight,ackRecord{seq:c.nextSend,digest:c.sentDigest,intended:e.next})
-		e.dataStarted=monoNow();e.dataRemaining=len(frame);l.pendingData++
-		if err:=e.send(frame);err!=nil{c.m.WriteErrors.Add(1);c.fail(err);return}
-	}
-	e.next=next
-	if e.fd>=0{e.owner.updateTimer(e)}
-}
-
-func(e *epClient)deliver(h cp.Header,p []byte)bool{
-	l,c:=e.owner,e.c
-	// Scratch ACK storage is owned by this loop; send copies only an
-	// unwritten tail, so no client retains the shared buffer.
-	c.ackPayload=l.ackPayload[:]
-	c.ackFrame=l.ackFrame[:0]
-	ok:=c.handleFrame(h,p,monoNow())
-	c.ackPayload=nil;c.ackFrame=nil
-	return ok
-}
-func(e *epClient)consume(b []byte)error{
-	for len(b)>0 || len(e.partial)>0{
-		if len(e.partial)>0{
-			if len(e.partial)<cp.HeaderSize{
-				n:=min(cp.HeaderSize-len(e.partial),len(b))
-				e.partial=append(e.partial,b[:n]...);b=b[n:]
-				if len(e.partial)<cp.HeaderSize{return nil}
+	for len(b) > 0 {
+		if e.owner.tr != nil {
+			e.owner.tr.WriteSyscalls.Add(1)
+		}
+		n, err := unix.Write(e.fd, b)
+		if n > 0 {
+			if e.owner.tr != nil {
+				e.owner.tr.WriteBytes.Add(int64(n))
 			}
-			n,err:=cp.StreamFrameSize(e.partial)
-			if err!=nil{return err}
-			need:=n-len(e.partial)
-			if need<0{return cp.ErrLength}
-			take:=min(need,len(b))
-			e.partial=append(e.partial,b[:take]...);b=b[take:]
-			if take<need{return nil}
-			h,p,_,err:=cp.ParseStreamFrame(e.partial)
-			if err!=nil{return err}
-			ok:=e.deliver(h,p)
-			e.partial=nil
-			if !ok{return nil}
+			e.written(n)
+			b = b[n:]
+		}
+		if err == unix.EINTR {
 			continue
 		}
-		h,p,rest,err:=cp.ParseStreamFrame(b)
-		if err==cp.ErrShort{e.partial=append([]byte(nil),b...);return nil}
-		if err!=nil{return err}
-		if !e.deliver(h,p){return nil}
-		b=rest
+		if err == unix.EAGAIN {
+			if e.owner.tr != nil {
+				e.owner.tr.WriteEAGAIN.Add(1)
+			}
+			e.blocked = true
+			if err := e.watchWrite(true); err != nil {
+				return err
+			}
+			return e.appendOut(b)
+		}
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return errors.New("epoll write made no progress")
+		}
 	}
 	return nil
 }
-func(e *epClient)read(allowShort bool)error{
-	if e.fd<0 || e.peerFIN{return nil}
-	for i:=0;i<16;i++{
-		n,err:=unix.Read(e.fd,e.owner.scratch)
-		if n>0{
-			if err:=e.consume(e.owner.scratch[:n]);err!=nil{
-				if errors.Is(err,cp.ErrChecksum){e.c.m.ServerChecksum.Add(1)}
-				return err
-			}
-			if e.fd<0{return nil}
-			if allowShort && err==nil && n<len(e.owner.scratch){return nil}
+func (e *epClient) flush() error {
+	if e.blocked || e.fd < 0 {
+		return nil
+	}
+	for i := 0; i < 16 && len(e.out) > 0; i++ {
+		if e.owner.tr != nil {
+			e.owner.tr.WriteSyscalls.Add(1)
 		}
-		if err==unix.EINTR{continue}
-		if err==unix.EAGAIN{return nil}
-		if err!=nil{
-			if errors.Is(err,unix.ECONNRESET){e.c.m.Resets.Add(1)}
+		n, err := unix.Write(e.fd, e.out)
+		if n > 0 {
+			if e.owner.tr != nil {
+				e.owner.tr.WriteBytes.Add(int64(n))
+			}
+			e.written(n)
+			e.out = e.out[n:]
+			e.owner.queued -= n
+		}
+		if err == unix.EINTR {
+			continue
+		}
+		if err == unix.EAGAIN {
+			if e.owner.tr != nil {
+				e.owner.tr.WriteEAGAIN.Add(1)
+			}
+			e.blocked = true
+			return e.watchWrite(true)
+		}
+		if err != nil {
 			return err
 		}
-		if n==0{
-			if !e.endPending || len(e.partial)>0{
+		if n == 0 {
+			return errors.New("epoll flush made no progress")
+		}
+	}
+	if len(e.out) == 0 {
+		e.out = nil
+		if err := e.watchWrite(false); err != nil {
+			return err
+		}
+		if e.endPending {
+			return e.finishWrite()
+		}
+	} else if !e.writeQueued {
+		e.writeQueued = true
+		e.owner.writeReady = append(e.owner.writeReady, e)
+	}
+	return nil
+}
+
+// Do not close until all queued ACKs have entered TCP and peer FIN arrived.
+func (e *epClient) finishWrite() error {
+	if !e.endPending || len(e.out) > 0 {
+		return nil
+	}
+	if !e.writeFinished {
+		if err := unix.Shutdown(e.fd, unix.SHUT_WR); err != nil {
+			return fmt.Errorf("verifier half-close: %w", err)
+		}
+		e.writeFinished = true
+	}
+	if e.peerFIN {
+		e.c.finish(nil, true)
+	}
+	return nil
+}
+func (e *epClient) generate(now int64) {
+	c := e.c
+	interval := int64(c.interval)
+	next := e.next + interval
+	missed := int64(0)
+	if next <= now {
+		missed = (now-next)/interval + 1
+		next += missed * interval
+	}
+	if len(e.out) > 0 || len(c.inflight) >= 64 {
+		c.m.MissedSchedules.Add(missed + 1)
+	} else {
+		c.m.MissedSchedules.Add(missed)
+		c.m.ScheduleLag.Observe(now - e.next)
+		l := e.owner
+		p := l.payload[:c.payload]
+		cp.FillPayload(p, c.session, cp.DirClientToServer, c.nextSend)
+		frame := cp.EncodeFrame(l.frame[:0], cp.TypeData, c.session, c.nextSend, p)
+		l.frame = frame[:0]
+		c.sentDigest = cp.DigestStep(c.sentDigest, c.nextSend, p)
+		c.inflight = append(c.inflight, ackRecord{seq: c.nextSend, digest: c.sentDigest, intended: e.next})
+		e.dataStarted = monoNow()
+		e.dataRemaining = len(frame)
+		l.pendingData++
+		if err := e.send(frame); err != nil {
+			c.m.WriteErrors.Add(1)
+			c.fail(err)
+			return
+		}
+	}
+	e.next = next
+	if e.fd >= 0 {
+		e.owner.updateTimer(e)
+	}
+}
+
+func (e *epClient) deliver(h cp.Header, p []byte) bool {
+	l, c := e.owner, e.c
+	if l.tr != nil {
+		l.tr.ReadFrames.Add(1)
+	}
+	// Scratch ACK storage is owned by this loop; send copies only an
+	// unwritten tail, so no client retains the shared buffer.
+	c.ackPayload = l.ackPayload[:]
+	c.ackFrame = l.ackFrame[:0]
+	ok := c.handleFrame(h, p, monoNow())
+	c.ackPayload = nil
+	c.ackFrame = nil
+	return ok
+}
+func (e *epClient) consume(b []byte) error {
+	for len(b) > 0 || len(e.partial) > 0 {
+		if len(e.partial) > 0 {
+			if len(e.partial) < cp.HeaderSize {
+				n := min(cp.HeaderSize-len(e.partial), len(b))
+				e.partial = append(e.partial, b[:n]...)
+				b = b[n:]
+				if len(e.partial) < cp.HeaderSize {
+					return nil
+				}
+			}
+			n, err := cp.StreamFrameSize(e.partial)
+			if err != nil {
+				return err
+			}
+			need := n - len(e.partial)
+			if need < 0 {
+				return cp.ErrLength
+			}
+			take := min(need, len(b))
+			e.partial = append(e.partial, b[:take]...)
+			b = b[take:]
+			if take < need {
+				return nil
+			}
+			h, p, _, err := cp.ParseStreamFrame(e.partial)
+			if err != nil {
+				return err
+			}
+			ok := e.deliver(h, p)
+			e.partial = nil
+			if !ok {
+				return nil
+			}
+			continue
+		}
+		h, p, rest, err := cp.ParseStreamFrame(b)
+		if err == cp.ErrShort {
+			e.partial = append([]byte(nil), b...)
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if !e.deliver(h, p) {
+			return nil
+		}
+		b = rest
+	}
+	return nil
+}
+func (e *epClient) read(allowShort bool) error {
+	if e.fd < 0 || e.peerFIN {
+		return nil
+	}
+	for i := 0; i < 16; i++ {
+		if e.owner.tr != nil {
+			e.owner.tr.ReadSyscalls.Add(1)
+		}
+		n, err := unix.Read(e.fd, e.owner.scratch)
+		if n > 0 {
+			if e.owner.tr != nil {
+				e.owner.tr.ReadData.Add(1)
+				e.owner.tr.ReadBytes.Add(int64(n))
+			}
+			if err := e.consume(e.owner.scratch[:n]); err != nil {
+				if errors.Is(err, cp.ErrChecksum) {
+					e.c.m.ServerChecksum.Add(1)
+				}
+				return err
+			}
+			if e.fd < 0 {
+				return nil
+			}
+			if allowShort && err == nil && n < len(e.owner.scratch) {
+				if e.owner.tr != nil {
+					e.owner.tr.ReadShort.Add(1)
+				}
+				return nil
+			}
+		}
+		if err == unix.EINTR {
+			continue
+		}
+		if err == unix.EAGAIN {
+			return nil
+		}
+		if err != nil {
+			if errors.Is(err, unix.ECONNRESET) {
+				e.c.m.Resets.Add(1)
+			}
+			return err
+		}
+		if n == 0 {
+			if !e.endPending || len(e.partial) > 0 {
 				e.c.m.EOFBeforeEnd.Add(1)
 				return errors.New("EOF before validated complete END")
 			}
-			e.peerFIN=true
+			e.peerFIN = true
 			return e.finishWrite()
 		}
 	}
-	if !e.readQueued{e.readQueued=true;e.owner.readReady=append(e.owner.readReady,e)}
+	if !e.readQueued {
+		e.readQueued = true
+		e.owner.readReady = append(e.owner.readReady, e)
+	}
 	return nil
 }
-func(l *epLoop)service(e *epClient,read,write,allowShort bool){
-	if e.fd<0{return}
-	if write{if err:=e.flush();err!=nil{e.c.m.WriteErrors.Add(1);e.c.fail(err);return}}
-	if read{if err:=e.read(allowShort);err!=nil{e.c.fail(err)}}
+func (l *epLoop) service(e *epClient, read, write, allowShort bool) {
+	if e.fd < 0 {
+		return
+	}
+	if write {
+		if err := e.flush(); err != nil {
+			e.c.m.WriteErrors.Add(1)
+			e.c.fail(err)
+			return
+		}
+	}
+	if read {
+		if err := e.read(allowShort); err != nil {
+			e.c.fail(err)
+		}
+	}
 }
-func epPhase(id uint64,interval int64)int64{
-	x:=id^0x6a09e667f3bcc909
-	x=(x^(x>>30))*0xbf58476d1ce4e5b9
-	x=(x^(x>>27))*0x94d049bb133111eb
-	x^=x>>31
-	return int64(x%uint64(interval))
+func epPhase(id uint64, interval int64) int64 {
+	x := id ^ 0x6a09e667f3bcc909
+	x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9
+	x = (x ^ (x >> 27)) * 0x94d049bb133111eb
+	x ^= x >> 31
+	return int64(x % uint64(interval))
 }
-func(d *driver)runEpoll(clients []*client)(runErr error){
-	epfd,err:=unix.EpollCreate1(unix.EPOLL_CLOEXEC)
-	if err!=nil{d.finish(clients,d.closing,true);return err}
+func (d *driver) runEpoll(clients []*client) (runErr error) {
+	epfd, err := unix.EpollCreate1(unix.EPOLL_CLOEXEC)
+	if err != nil {
+		d.finish(clients, d.closing, true)
+		return err
+	}
 	defer unix.Close(epfd)
-	l:=&epLoop{d:d,clients:clients,epfd:epfd,shortRead:os.Getenv("CONTINUUM_SHORT_READ")=="1",dynamicOut:os.Getenv("CONTINUUM_DYNAMIC_OUT")=="1",bucketTimers:os.Getenv("CONTINUUM_VERIFIER_BUCKETS")=="1",scratch:make([]byte,64<<10),payload:make([]byte,d.cfg.Payload),frame:make([]byte,0,cp.HeaderSize+d.cfg.Payload),ackFrame:make([]byte,0,cp.HeaderSize+32)}
-	defer func(){
-		for _,c:=range clients{
-			if c!=nil && c.ep!=nil && c.ep.fd>=0{
-				if runErr!=nil{c.fail(runErr)}else{c.fail(errors.New("unfinished epoll client"))}
+	l := &epLoop{d: d, clients: clients, epfd: epfd, shortRead: os.Getenv("CONTINUUM_SHORT_READ") == "1", dynamicOut: os.Getenv("CONTINUUM_DYNAMIC_OUT") == "1", bucketTimers: os.Getenv("CONTINUUM_VERIFIER_BUCKETS") == "1", scratch: make([]byte, 64<<10), payload: make([]byte, d.cfg.Payload), frame: make([]byte, 0, cp.HeaderSize+d.cfg.Payload), ackFrame: make([]byte, 0, cp.HeaderSize+32)}
+	if os.Getenv("CONTINUUM_LOADGEN_TRACE") == "1" {
+		l.tr = &loopTrace{}
+	}
+	d.loop.Store(l)
+	defer d.loop.Store(nil)
+	defer func() {
+		for _, c := range clients {
+			if c != nil && c.ep != nil && c.ep.fd >= 0 {
+				if runErr != nil {
+					c.fail(runErr)
+				} else {
+					c.fail(errors.New("unfinished epoll client"))
+				}
 			}
 		}
 	}()
-	for i,c:=range clients{
-		if c==nil || c.ep==nil{return errors.New("missing established epoll socket")}
-		e:=c.ep;e.owner=l
-		if !e.sameIdentity(){c.m.CookieChanges.Add(1);return errors.New("TCP identity changed during loadgen adoption")}
-		e.token=int32(i+1)
-		events:=uint32(unix.EPOLLIN|unix.EPOLLOUT|unix.EPOLLRDHUP|unix.EPOLLET)
-		if l.dynamicOut{events &^= unix.EPOLLOUT}
-		ev:=unix.EpollEvent{Events:events,Fd:e.token}
-		if err:=unix.EpollCtl(epfd,unix.EPOLL_CTL_ADD,e.fd,&ev);err!=nil{return err}
+	for i, c := range clients {
+		if c == nil || c.ep == nil {
+			return errors.New("missing established epoll socket")
+		}
+		e := c.ep
+		e.owner = l
+		if !e.sameIdentity() {
+			c.m.CookieChanges.Add(1)
+			return errors.New("TCP identity changed during loadgen adoption")
+		}
+		e.token = int32(i + 1)
+		events := uint32(unix.EPOLLIN | unix.EPOLLOUT | unix.EPOLLRDHUP | unix.EPOLLET)
+		if l.dynamicOut {
+			events &^= unix.EPOLLOUT
+		}
+		ev := unix.EpollEvent{Events: events, Fd: e.token}
+		if err := unix.EpollCtl(epfd, unix.EPOLL_CTL_ADD, e.fd, &ev); err != nil {
+			return err
+		}
 	}
 	var events [256]unix.EpollEvent
-	eventHead,eventEnd:=0,0
-	var armed,stopping,ready bool
-	var stopDeadline,endDeadline time.Time
-	for d.m.Finished.Load()<int64(len(clients)){
-		select{case <-d.abortCh:return errors.New("epoll benchmark aborted");default:}
-		if !armed && !stopping{
-			select{
+	eventHead, eventEnd := 0, 0
+	var armed, stopping, ready bool
+	var stopDeadline, endDeadline time.Time
+	for d.m.Finished.Load() < int64(len(clients)) {
+		select {
+		case <-d.abortCh:
+			return errors.New("epoll benchmark aborted")
+		default:
+		}
+		if !armed && !stopping {
+			select {
 			case <-d.startTraffic:
-				armed=true;now:=monoNow()
-				for _,c:=range clients{if c.ep.fd>=0{c.ep.next=now+epPhase(c.session,int64(c.interval));c.window.origin=c.ep.next;l.updateTimer(c.ep)}}
-			default:
-			}
-		}
-		if !stopping{
-			select{
-			case <-d.stopSend:
-				stopping=true;d.stopRequested.Store(true);stopDeadline=time.Now().Add(60*time.Second)
-			default:
-			}
-		}
-		if stopping && !ready{
-			if l.pendingData==0 && d.m.ClientSent.Load()==d.m.ClientFramesAcked.Load(){
-				d.drainState.Store(1);ready=true;endDeadline=time.Now().Add(d.cfg.EndTimeout)
-			}else if time.Now().After(stopDeadline){d.drainState.Store(2);return errors.New("epoll pending DATA before drain")}
-		}
-		if ready && time.Now().After(endDeadline){return errors.New("epoll END deadline")}
-		if armed && !stopping{
-			limit:=time.Now().Add(time.Millisecond)
-			now:=monoNow()
-			for n:=0;n<256;n++{
-				if n%8==0{
-					if !time.Now().Before(limit){break}
-					now=monoNow()
+				armed = true
+				now := monoNow()
+				for _, c := range clients {
+					if c.ep.fd >= 0 {
+						c.ep.next = now + epPhase(c.session, int64(c.interval))
+						c.window.origin = c.ep.next
+						l.updateTimer(c.ep)
+					}
 				}
-				e:=l.dueTimer(now)
-				if e==nil{break}
-				if e.fd>=0{e.generate(now)}else{l.removeTimer(e)}
+			default:
+			}
+		}
+		if !stopping {
+			select {
+			case <-d.stopSend:
+				stopping = true
+				d.stopRequested.Store(true)
+				stopDeadline = time.Now().Add(60 * time.Second)
+			default:
+			}
+		}
+		if stopping && !ready {
+			if l.pendingData == 0 && d.m.ClientSent.Load() == d.m.ClientFramesAcked.Load() {
+				d.drainState.Store(1)
+				ready = true
+				endDeadline = time.Now().Add(d.cfg.EndTimeout)
+			} else if time.Now().After(stopDeadline) {
+				d.drainState.Store(2)
+				return errors.New("epoll pending DATA before drain")
+			}
+		}
+		if ready && time.Now().After(endDeadline) {
+			return errors.New("epoll END deadline")
+		}
+		tr := l.tr
+		var itStart, timerStart, readyStart, waitStart, eventStart time.Time
+		var timersDone, eventsDone, rrDone, rwDone int64
+		if tr != nil {
+			itStart = time.Now()
+			timerStart = itStart
+		}
+		if armed && !stopping {
+			limit := time.Now().Add(time.Millisecond)
+			now := monoNow()
+			for n := 0; n < 256; n++ {
+				if n%8 == 0 {
+					if !time.Now().Before(limit) {
+						break
+					}
+					now = monoNow()
+				}
+				e := l.dueTimer(now)
+				if e == nil {
+					break
+				}
+				if e.fd >= 0 {
+					e.generate(now)
+				} else {
+					l.removeTimer(e)
+				}
+				timersDone++
 			}
 		}
 		// Bound each phase independently; pending work is not discarded.
 		// A large ready burst cannot monopolize all subsequent timer slots.
-		l.serviceQueue(true)
-		l.serviceQueue(false)
-		if eventHead==eventEnd{
-			timeout:=5
-			if len(l.readReady)>0 || len(l.writeReady)>0{timeout=0}
-			if deadline,ok:=l.timerDeadline();!stopping&&ok{
-				delta:=deadline-monoNow()
-				if delta<=0{timeout=0}else{timeout=min(timeout,int((delta+999999)/1000000))}
-			}
-			n,err:=unix.EpollWait(epfd,events[:],timeout)
-			if err==unix.EINTR{continue}
-			if err!=nil{return err}
-			eventHead,eventEnd=0,n
+		if tr != nil {
+			readyStart = time.Now()
 		}
-		limit:=time.Now().Add(time.Millisecond)
-		for n:=0;eventHead<eventEnd && n<128;n++{
-			if n>0 && n%8==0 && !time.Now().Before(limit){break}
-			ev:=events[eventHead]
+		rrDone = int64(l.serviceQueue(true))
+		rwDone = int64(l.serviceQueue(false))
+		if tr != nil {
+			t := time.Since(timerStart).Nanoseconds()
+			tr.TimerNs.Add(t)
+			tr.ReadyNs.Add(time.Since(readyStart).Nanoseconds())
+		}
+		if eventHead == eventEnd {
+			timeout := 5
+			if len(l.readReady) > 0 || len(l.writeReady) > 0 {
+				timeout = 0
+			}
+			if deadline, ok := l.timerDeadline(); !stopping && ok {
+				delta := deadline - monoNow()
+				if delta <= 0 {
+					timeout = 0
+				} else {
+					timeout = min(timeout, int((delta+999999)/1000000))
+				}
+			}
+			if tr != nil {
+				waitStart = time.Now()
+			}
+			n, err := unix.EpollWait(epfd, events[:], timeout)
+			if tr != nil {
+				tr.EpollCalls.Add(1)
+				tr.EpollTimeoutMs.Add(int64(timeout))
+				tr.EpollEvents.Add(int64(n))
+				if n == 0 {
+					tr.EpollZero.Add(1)
+				}
+				tr.WaitNs.Add(time.Since(waitStart).Nanoseconds())
+			}
+			if err == unix.EINTR {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			eventHead, eventEnd = 0, n
+		}
+		if tr != nil {
+			eventStart = time.Now()
+		}
+		limit := time.Now().Add(time.Millisecond)
+		for n := 0; eventHead < eventEnd && n < 128; n++ {
+			if n > 0 && n%8 == 0 && !time.Now().Before(limit) {
+				break
+			}
+			ev := events[eventHead]
 			eventHead++
-			i:=int(ev.Fd)-1
-			if i<0 || i>=len(clients){return fmt.Errorf("invalid epoll client token %d",i)}
-			e:=clients[i].ep
-			if e.fd<0{continue}
-			if ev.Events&unix.EPOLLOUT!=0{e.blocked=false}
-			l.service(e,ev.Events&(unix.EPOLLIN|unix.EPOLLRDHUP|unix.EPOLLHUP|unix.EPOLLERR)!=0,ev.Events&unix.EPOLLOUT!=0,l.shortRead && ev.Events&(unix.EPOLLRDHUP|unix.EPOLLHUP|unix.EPOLLERR)==0)
+			eventsDone++
+			i := int(ev.Fd) - 1
+			if i < 0 || i >= len(clients) {
+				return fmt.Errorf("invalid epoll client token %d", i)
+			}
+			e := clients[i].ep
+			if e.fd < 0 {
+				continue
+			}
+			if ev.Events&unix.EPOLLOUT != 0 {
+				e.blocked = false
+			}
+			l.service(e, ev.Events&(unix.EPOLLIN|unix.EPOLLRDHUP|unix.EPOLLHUP|unix.EPOLLERR) != 0, ev.Events&unix.EPOLLOUT != 0, l.shortRead && ev.Events&(unix.EPOLLRDHUP|unix.EPOLLHUP|unix.EPOLLERR) == 0)
+		}
+		if tr != nil {
+			tr.Iterations.Add(1)
+			tr.Timers.Add(timersDone)
+			tr.Events.Add(eventsDone)
+			tr.ReadyRead.Add(rrDone)
+			tr.ReadyWrite.Add(rwDone)
+			tr.EventNs.Add(time.Since(eventStart).Nanoseconds())
+			tr.IterationNs.Add(time.Since(itStart).Nanoseconds())
+			atomicMax(&tr.MaxReadyRead, int64(len(l.readReady)))
+			atomicMax(&tr.MaxReadyWrite, int64(len(l.writeReady)))
+			atomicMax(&tr.MaxQueued, int64(l.queued))
+			atomicMax(&tr.MaxPendingData, int64(l.pendingData))
 		}
 	}
-	if !ready{return errors.New("all sockets ended before coordinated drain")}
+	if !ready {
+		return errors.New("all sockets ended before coordinated drain")
+	}
 	return nil
 }
 
 // Slice queues by count AND elapsed time. Remove an entry before service;
 // service may append the same client to the tail if it exhausts its budget.
-func(l *epLoop)serviceQueue(read bool){
-	queue:=&l.writeReady
-	if read{queue=&l.readReady}
-	limit:=time.Now().Add(time.Millisecond)
-	initial:=min(len(*queue),128)
-	for n:=0;n<initial;n++{
-		if n>0 && n%8==0 && !time.Now().Before(limit){break}
-		e:=(*queue)[0]
-		(*queue)[0]=nil
-		*queue=(*queue)[1:]
-		if read{e.readQueued=false}else{e.writeQueued=false}
-		l.service(e,read,!read,false)
+func (l *epLoop) serviceQueue(read bool) int {
+	queue := &l.writeReady
+	if read {
+		queue = &l.readReady
 	}
-	if len(*queue)==0{*queue=nil}
+	limit := time.Now().Add(time.Millisecond)
+	initial := min(len(*queue), 128)
+	served := 0
+	for n := 0; n < initial; n++ {
+		if n > 0 && n%8 == 0 && !time.Now().Before(limit) {
+			break
+		}
+		e := (*queue)[0]
+		(*queue)[0] = nil
+		*queue = (*queue)[1:]
+		if read {
+			e.readQueued = false
+		} else {
+			e.writeQueued = false
+		}
+		l.service(e, read, !read, false)
+		served++
+	}
+	if len(*queue) == 0 {
+		*queue = nil
+	}
+	return served
+}
+
+// ClientSocketSample is diagnostic-only kernel socket memory direction
+// accounting. FDs are owned by the loop; during traffic they remain open.
+type ClientSocketSample struct {
+	Index            int    `json:"index"`
+	Session          uint64 `json:"session"`
+	RecvAllocated    uint64 `json:"recv_allocated_bytes"`
+	RecvLimit        uint64 `json:"recv_limit_bytes"`
+	WriteAllocated   uint64 `json:"write_allocated_bytes"`
+	SendLimit        uint64 `json:"send_limit_bytes"`
+	ForwardAllocated uint64 `json:"forward_allocated_bytes"`
+	WriteQueued      uint64 `json:"write_queued_bytes"`
+	RecvQueue        int    `json:"recv_queue_bytes"`
+	SendQueue        int    `json:"send_queue_bytes"`
+	OutLen           int    `json:"out_len"`
+	PartialLen       int    `json:"partial_len"`
+	Blocked          bool   `json:"blocked"`
+	Error            string `json:"error,omitempty"`
+}
+type ClientSocketSampleSummary struct {
+	Sampled             int                  `json:"sampled"`
+	Errors              int                  `json:"errors"`
+	ReceiveAllocated    uint64               `json:"receive_allocated_bytes"`
+	ReceiveLimit        uint64               `json:"receive_limit_bytes"`
+	WriteAllocated      uint64               `json:"write_allocated_bytes"`
+	SendLimit           uint64               `json:"send_limit_bytes"`
+	ForwardAllocated    uint64               `json:"forward_allocated_bytes"`
+	WriteQueued         uint64               `json:"write_queued_bytes"`
+	RecvQueue           int                  `json:"recv_queue_bytes"`
+	SendQueue           int                  `json:"send_queue_bytes"`
+	OutQueued           int                  `json:"out_queued_bytes"`
+	MaxRecvAllocated    uint32               `json:"max_recv_allocated_bytes"`
+	MaxForwardAllocated uint32               `json:"max_forward_allocated_bytes"`
+	MaxRecvQueue        int                  `json:"max_recv_queue_bytes"`
+	MaxSendQueue        int                  `json:"max_send_queue_bytes"`
+	MaxOutLen           int                  `json:"max_out_len"`
+	Samples             []ClientSocketSample `json:"samples,omitempty"`
+}
+
+func clientSocketMemory(fd int) ([9]uint32, error) {
+	var v [9]uint32
+	size := uint32(unsafe.Sizeof(v))
+	_, _, errno := unix.Syscall6(unix.SYS_GETSOCKOPT, uintptr(fd), unix.SOL_SOCKET, unix.SO_MEMINFO, uintptr(unsafe.Pointer(&v)), uintptr(unsafe.Pointer(&size)), 0)
+	if errno != 0 {
+		return v, errno
+	}
+	if size != uint32(unsafe.Sizeof(v)) {
+		return v, fmt.Errorf("unexpected SO_MEMINFO size %d", size)
+	}
+	return v, nil
+}
+func clientQueueBytes(fd int) (recvQ, sendQ int, err error) {
+	v, err := unix.IoctlGetInt(fd, unix.TIOCINQ)
+	if err != nil {
+		return 0, 0, err
+	}
+	w, err := unix.IoctlGetInt(fd, unix.TIOCOUTQ)
+	if err != nil {
+		return v, 0, err
+	}
+	return v, w, nil
+}
+func (l *epLoop) sampleClientSockets(n int) ClientSocketSampleSummary {
+	out := ClientSocketSampleSummary{}
+	n = min(max(n, 0), 4096)
+	for i, c := range l.clients {
+		if out.Sampled+out.Errors >= n {
+			break
+		}
+		if c == nil || c.ep == nil || c.ep.fd < 0 {
+			continue
+		}
+		e := c.ep
+		s := ClientSocketSample{Index: i, Session: c.session, OutLen: len(e.out), PartialLen: len(e.partial), Blocked: e.blocked}
+		v, err := clientSocketMemory(e.fd)
+		if err != nil {
+			s.Error = err.Error()
+			out.Errors++
+			out.Samples = append(out.Samples, s)
+			continue
+		}
+		rq, sq, qerr := clientQueueBytes(e.fd)
+		if qerr != nil {
+			s.Error = qerr.Error()
+		}
+		s.RecvAllocated = uint64(v[0])
+		s.RecvLimit = uint64(v[1])
+		s.WriteAllocated = uint64(v[2])
+		s.SendLimit = uint64(v[3])
+		s.ForwardAllocated = uint64(v[4])
+		s.WriteQueued = uint64(v[5])
+		s.RecvQueue = rq
+		s.SendQueue = sq
+		out.Sampled++
+		out.ReceiveAllocated += s.RecvAllocated
+		out.ReceiveLimit += s.RecvLimit
+		out.WriteAllocated += s.WriteAllocated
+		out.SendLimit += s.SendLimit
+		out.ForwardAllocated += s.ForwardAllocated
+		out.WriteQueued += s.WriteQueued
+		out.RecvQueue += rq
+		out.SendQueue += sq
+		out.OutQueued += s.OutLen
+		out.MaxRecvAllocated = max(out.MaxRecvAllocated, v[0])
+		out.MaxForwardAllocated = max(out.MaxForwardAllocated, v[4])
+		out.MaxRecvQueue = max(out.MaxRecvQueue, rq)
+		out.MaxSendQueue = max(out.MaxSendQueue, sq)
+		out.MaxOutLen = max(out.MaxOutLen, s.OutLen)
+		if len(out.Samples) < 64 {
+			out.Samples = append(out.Samples, s)
+		}
+	}
+	return out
 }

@@ -48,8 +48,8 @@ type Config struct {
 	JSONPath       string
 	CSVPath        string
 	Build          string
-	Epoll bool // independent bounded event-loop verifier
-	RemoteClock bool // timestamps on server and client have different origins
+	Epoll          bool // independent bounded event-loop verifier
+	RemoteClock    bool // timestamps on server and client have different origins
 }
 
 func (c *Config) defaults() {
@@ -93,12 +93,12 @@ type Metrics struct {
 	ReadErrors     atomic.Int64
 	ProtocolErrors atomic.Int64
 
-	ClientSent     atomic.Int64
+	ClientSent        atomic.Int64
 	ClientFramesAcked atomic.Int64
-	AckDigestFails atomic.Int64
-	AckSeqErrors   atomic.Int64
-	AckUnackedFinal atomic.Int64
-	DuplicateAcks  atomic.Int64
+	AckDigestFails    atomic.Int64
+	AckSeqErrors      atomic.Int64
+	AckUnackedFinal   atomic.Int64
+	DuplicateAcks     atomic.Int64
 
 	ServerFrames    atomic.Int64
 	ServerSeqErrors atomic.Int64
@@ -121,20 +121,20 @@ type Metrics struct {
 	ServerProcNeg   atomic.Int64
 	DownstreamNeg   atomic.Int64
 
-	windowAck atomic.Pointer[telemetry.Histogram]
+	windowAck   atomic.Pointer[telemetry.Histogram]
 	measurement atomic.Pointer[measurementWindow]
 
-	AckLatency   *telemetry.Histogram
-	WriteLatency *telemetry.Histogram
-	AckTransport *telemetry.Histogram
-	AckProcess   *telemetry.Histogram
-	AckFromWrite *telemetry.Histogram
-	Upstream     *telemetry.Histogram
-	Downstream   *telemetry.Histogram
-	ServerProc   *telemetry.Histogram
-	ScheduleLag  *telemetry.Histogram
-	ServerGap   *telemetry.Histogram
-	ConnectTime *telemetry.Histogram
+	AckLatency    *telemetry.Histogram
+	WriteLatency  *telemetry.Histogram
+	AckTransport  *telemetry.Histogram
+	AckProcess    *telemetry.Histogram
+	AckFromWrite  *telemetry.Histogram
+	Upstream      *telemetry.Histogram
+	Downstream    *telemetry.Histogram
+	ServerProc    *telemetry.Histogram
+	ScheduleLag   *telemetry.Histogram
+	ServerGap     *telemetry.Histogram
+	ConnectTime   *telemetry.Histogram
 	HandshakeTime *telemetry.Histogram
 
 	mu     sync.Mutex
@@ -145,20 +145,20 @@ type Metrics struct {
 
 func newMetrics() *Metrics {
 	return &Metrics{
-		AckLatency:   telemetry.NewHistogram("ack_latency"),
-		WriteLatency: telemetry.NewHistogram("write_latency"),
-		AckTransport: telemetry.NewHistogram("ack_transport"),
-		AckProcess:   telemetry.NewHistogram("ack_process"),
-		AckFromWrite: telemetry.NewHistogram("ack_from_write"),
-		Upstream:     telemetry.NewHistogram("upstream"),
-		Downstream:   telemetry.NewHistogram("downstream"),
-		ServerProc:   telemetry.NewHistogram("server_proc"),
-		ScheduleLag:  telemetry.NewHistogram("schedule_lag"),
-		ServerGap:   telemetry.NewHistogram("server_gap"),
-		ConnectTime: telemetry.NewHistogram("connect"),
+		AckLatency:    telemetry.NewHistogram("ack_latency"),
+		WriteLatency:  telemetry.NewHistogram("write_latency"),
+		AckTransport:  telemetry.NewHistogram("ack_transport"),
+		AckProcess:    telemetry.NewHistogram("ack_process"),
+		AckFromWrite:  telemetry.NewHistogram("ack_from_write"),
+		Upstream:      telemetry.NewHistogram("upstream"),
+		Downstream:    telemetry.NewHistogram("downstream"),
+		ServerProc:    telemetry.NewHistogram("server_proc"),
+		ScheduleLag:   telemetry.NewHistogram("schedule_lag"),
+		ServerGap:     telemetry.NewHistogram("server_gap"),
+		ConnectTime:   telemetry.NewHistogram("connect"),
 		HandshakeTime: telemetry.NewHistogram("handshake"),
-		builds:      make(map[string]int64),
-		pids:        make(map[string]int64),
+		builds:        make(map[string]int64),
+		pids:          make(map[string]int64),
 	}
 }
 
@@ -192,24 +192,24 @@ type ackRecord struct {
 }
 
 type client struct {
-	idx int
-	m   *Metrics
-	cfg *Config
+	idx          int
+	m            *Metrics
+	cfg          *Config
 	startTraffic <-chan struct{}
-	ep *epClient
+	ep           *epClient
 
-	conn    net.Conn
-	session uint64
-	cookie  uint64
+	conn         net.Conn
+	session      uint64
+	cookie       uint64
 	clientCookie uint64
-	interval time.Duration
-	payload  int
-	buildFirst string
-	buildLast  string
-	pidFirst   uint32
-	pidLast    uint32
-	localAddr  string
-	remoteAddr string
+	interval     time.Duration
+	payload      int
+	buildFirst   string
+	buildLast    string
+	pidFirst     uint32
+	pidLast      uint32
+	localAddr    string
+	remoteAddr   string
 
 	writeMu            sync.Mutex
 	writeDeadlineUntil time.Time
@@ -230,32 +230,36 @@ type client struct {
 	ackPayload []byte
 	ackFrame   []byte
 
-	window clientWindow
-	expectedServer uint64
+	window           clientWindow
+	expectedServer   uint64
 	lastServerDataAt int64
-	serverDigest   uint64
-	migrations     int
-	endSeen        atomic.Bool
-	done           chan struct{}
-	writerDone     chan struct{}
-	readerDone     chan struct{}
-	stopSend       <-chan struct{}
-	closing        *atomic.Bool
-	finishOnce     sync.Once
-	err            string
-	clean          bool
+	serverDigest     uint64
+	migrations       int
+	endSeen          atomic.Bool
+	done             chan struct{}
+	writerDone       chan struct{}
+	readerDone       chan struct{}
+	stopSend         <-chan struct{}
+	closing          *atomic.Bool
+	finishOnce       sync.Once
+	err              string
+	clean            bool
 }
 
 func Run(cfg Config) error {
 	cfg.defaults()
 	cfg.Epoll = os.Getenv("CONTINUUM_LOADGEN_EPOLL") == "1"
 	cfg.RemoteClock = os.Getenv("CONTINUUM_REMOTE_CLOCK") == "1"
-	if cfg.Epoll && (os.Getenv("CONTINUUM_DEFER_TRAFFIC") != "1" || os.Getenv("CONTINUUM_COORDINATED_DRAIN") != "1") {return errors.New("epoll verifier requires coordinated traffic and drain")}
+	if cfg.Epoll && (os.Getenv("CONTINUUM_DEFER_TRAFFIC") != "1" || os.Getenv("CONTINUUM_COORDINATED_DRAIN") != "1") {
+		return errors.New("epoll verifier requires coordinated traffic and drain")
+	}
 	m := newMetrics()
 	stopSend := make(chan struct{})
 	startTraffic := make(chan struct{})
 	var armOnce sync.Once
-	if os.Getenv("CONTINUUM_DEFER_TRAFFIC") != "1" { armOnce.Do(func(){close(startTraffic)}) }
+	if os.Getenv("CONTINUUM_DEFER_TRAFFIC") != "1" {
+		armOnce.Do(func() { close(startTraffic) })
+	}
 	var stopOnce sync.Once
 	var closing atomic.Bool
 	var stopRequested atomic.Bool
@@ -263,12 +267,12 @@ func Run(cfg Config) error {
 
 	driver := &driver{
 		cfg: cfg, m: m,
-		startTraffic: startTraffic,
-		stopSend: stopSend,
-		stopOnce: &stopOnce,
-		closing: &closing,
+		startTraffic:  startTraffic,
+		stopSend:      stopSend,
+		stopOnce:      &stopOnce,
+		closing:       &closing,
 		stopRequested: &stopRequested,
-		abortCh: abortCh,
+		abortCh:       abortCh,
 	}
 
 	ln, err := net.Listen("tcp", cfg.AdminAddr)
@@ -285,24 +289,61 @@ func Run(cfg Config) error {
 			m.ConnectFailed.Load()+m.HandshakeFail.Load()+m.ReadErrors.Load()+m.WriteErrors.Load())
 	})
 	mux.HandleFunc("/stop-sending", driver.handleStopSending)
-	mux.HandleFunc("/drain-ready",func(w http.ResponseWriter,r *http.Request){
-		state:=driver.drainState.Load()
-		w.Header().Set("Content-Type","application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"ready":state==1,"failed":state==2,"pending":m.ClientSent.Load()-m.ClientFramesAcked.Load()})
+	mux.HandleFunc("/drain-ready", func(w http.ResponseWriter, r *http.Request) {
+		state := driver.drainState.Load()
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"ready": state == 1, "failed": state == 2, "pending": m.ClientSent.Load() - m.ClientFramesAcked.Load()})
 	})
-	mux.HandleFunc("/arm-traffic",func(w http.ResponseWriter,r *http.Request){
-		if r.Method != http.MethodPost { http.Error(w,"POST required",http.StatusMethodNotAllowed); return }
-		if m.Established.Load() != int64(cfg.Conns) { http.Error(w,"not established",http.StatusConflict); return }
-		armOnce.Do(func(){close(startTraffic)})
+	mux.HandleFunc("/arm-traffic", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "POST required", http.StatusMethodNotAllowed)
+			return
+		}
+		if m.Established.Load() != int64(cfg.Conns) {
+			http.Error(w, "not established", http.StatusConflict)
+			return
+		}
+		armOnce.Do(func() { close(startTraffic) })
 		w.WriteHeader(http.StatusOK)
 	})
 	mux.HandleFunc("/abort", driver.handleAbort)
 	mux.HandleFunc("/window/start", driver.handleWindowStart)
-	mux.HandleFunc("/measure-window",driver.handleMeasureWindow)
+	mux.HandleFunc("/measure-window", driver.handleMeasureWindow)
 	mux.HandleFunc("/window/stop", driver.handleWindowStop)
 	mux.HandleFunc("/runtime", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(telemetry.RuntimeSnapshot())
+	})
+	mux.HandleFunc("/debug/loop", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		out := map[string]any{"trace_enabled": false}
+		if l := driver.loop.Load(); l != nil {
+			out["trace_enabled"] = l.tr != nil
+			out["read_ready_len"] = len(l.readReady)
+			out["write_ready_len"] = len(l.writeReady)
+			out["queued_bytes"] = l.queued
+			out["pending_data"] = l.pendingData
+			out["active_clients"] = len(l.clients)
+			if l.tr != nil {
+				out["trace"] = l.tr.snapshot()
+			}
+		}
+		_ = json.NewEncoder(w).Encode(out)
+	})
+	mux.HandleFunc("/debug/socket-sample", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		l := driver.loop.Load()
+		if l == nil {
+			http.Error(w, "no epoll loop", http.StatusServiceUnavailable)
+			return
+		}
+		n := 256
+		if v := r.URL.Query().Get("n"); v != "" {
+			if x, err := strconv.Atoi(v); err == nil && x > 0 {
+				n = min(x, 4096)
+			}
+		}
+		_ = json.NewEncoder(w).Encode(l.sampleClientSockets(n))
 	})
 	mux.HandleFunc("/debug/pprof/", pprof.Index)
 	mux.HandleFunc("/debug/pprof/cmdline", pprof.Cmdline)
@@ -338,8 +379,12 @@ func Run(cfg Config) error {
 		err := driver.runEpoll(clients)
 		res := driver.result(clients, "")
 		driver.writeOutputs(res, clients)
-		if err != nil {return err}
-		if res.Violations != 0 || res.CleanEnds != int64(cfg.Conns) {return fmt.Errorf("epoll verification failed: violations=%d clean=%d/%d",res.Violations,res.CleanEnds,cfg.Conns)}
+		if err != nil {
+			return err
+		}
+		if res.Violations != 0 || res.CleanEnds != int64(cfg.Conns) {
+			return fmt.Errorf("epoll verification failed: violations=%d clean=%d/%d", res.Violations, res.CleanEnds, cfg.Conns)
+		}
 		return nil
 	}
 	// Wait for an external stop-sending request (bench) or duration expiry.
@@ -354,7 +399,7 @@ func Run(cfg Config) error {
 	// END arrive before its ACK; that is a harness fault, so it is reported
 	// instead of hidden.
 	var teardownErr error
-	writerTimer := time.NewTimer(60*time.Second)
+	writerTimer := time.NewTimer(60 * time.Second)
 	defer writerTimer.Stop()
 	writersAlive := 0
 waitWriters:
@@ -447,18 +492,19 @@ finish:
 }
 
 type driver struct {
-	cfg  Config
-	m    *Metrics
-	sourceIPs []net.IP
-	wmu  sync.Mutex
-	lastWindow *telemetry.HistogramView
-	startTraffic <-chan struct{}
-	drainState atomic.Uint32
-	stopSend chan struct{}
-	stopOnce *sync.Once
-	closing *atomic.Bool
+	cfg           Config
+	m             *Metrics
+	sourceIPs     []net.IP
+	wmu           sync.Mutex
+	lastWindow    *telemetry.HistogramView
+	startTraffic  <-chan struct{}
+	drainState    atomic.Uint32
+	stopSend      chan struct{}
+	stopOnce      *sync.Once
+	closing       *atomic.Bool
 	stopRequested *atomic.Bool
-	abortCh chan struct{}
+	abortCh       chan struct{}
+	loop          atomic.Pointer[epLoop]
 }
 
 func (d *driver) requestStop() {
@@ -466,8 +512,10 @@ func (d *driver) requestStop() {
 }
 
 func (d *driver) establish(clients []*client) error {
-	d.sourceIPs=parseSourceIPs(d.cfg.SourceIPs)
-	if len(d.sourceIPs)!=len(d.cfg.SourceIPs){return errors.New("invalid source address")}
+	d.sourceIPs = parseSourceIPs(d.cfg.SourceIPs)
+	if len(d.sourceIPs) != len(d.cfg.SourceIPs) {
+		return errors.New("invalid source address")
+	}
 	type job struct{ idx int }
 	jobs := make(chan job)
 	var wg sync.WaitGroup
@@ -497,7 +545,9 @@ func (d *driver) establish(clients []*client) error {
 	for i := 0; i < d.cfg.Conns; i++ {
 		// No reconnect/replacement is allowed: an irreversible failure
 		// makes this run invalid. Stop issuing additional connection jobs.
-		if fatal.Load() { break }
+		if fatal.Load() {
+			break
+		}
 		if interval > 0 {
 			want := start.Add(time.Duration(i) * interval)
 			if wait := time.Until(want); wait > 0 {
@@ -529,20 +579,25 @@ func (d *driver) connectOne(idx int) *client {
 	c := &client{
 		idx: idx, m: d.m, cfg: &d.cfg,
 		startTraffic: d.startTraffic,
-		done:       make(chan struct{}),
-		stopSend:   d.stopSend,
-		closing:    d.closing,
+		done:         make(chan struct{}),
+		stopSend:     d.stopSend,
+		closing:      d.closing,
 	}
-	if !d.cfg.Epoll {c.writerDone=make(chan struct{});c.readerDone=make(chan struct{})}
+	if !d.cfg.Epoll {
+		c.writerDone = make(chan struct{})
+		c.readerDone = make(chan struct{})
+	}
 	d.m.Attempted.Add(1)
 	src := d.sourceIPs
 	dialer := net.Dialer{Timeout: d.cfg.ConnectTimeout}
 	if len(src) > 0 {
-		ip:=src[idx%len(src)]
+		ip := src[idx%len(src)]
 		dialer.LocalAddr = &net.TCPAddr{IP: ip}
 		// Defer ephemeral-port selection until connect, when the kernel
 		// knows the complete tuple. This avoids premature bind allocation.
-		if ip.To4()!=nil {dialer.Control=bindAddressNoPort}
+		if ip.To4() != nil {
+			dialer.Control = bindAddressNoPort
+		}
 	}
 	t0 := time.Now()
 	conn, err := dialer.Dial("tcp", d.cfg.Addr)
@@ -633,13 +688,13 @@ func (d *driver) connectOne(idx int) *client {
 			readBufSize = 256 // control payloads must fit regardless of DATA size
 		}
 		if !d.cfg.Epoll {
-		c.readBuf = make([]byte, readBufSize)
-		c.payloadBuf = make([]byte, c.payload)
-		c.frameBuf = make([]byte, 0, cp.HeaderSize+c.payload)
-		// Client-to-server ACKs share the 32-byte shape; the timestamp fields
-		// are only populated in the server-to-client direction.
-		c.ackPayload = make([]byte, 32)
-		c.ackFrame = make([]byte, 0, cp.HeaderSize+32)
+			c.readBuf = make([]byte, readBufSize)
+			c.payloadBuf = make([]byte, c.payload)
+			c.frameBuf = make([]byte, 0, cp.HeaderSize+c.payload)
+			// Client-to-server ACKs share the 32-byte shape; the timestamp fields
+			// are only populated in the server-to-client direction.
+			c.ackPayload = make([]byte, 32)
+			c.ackFrame = make([]byte, 0, cp.HeaderSize+32)
 		}
 		c.buildFirst, c.buildLast = w.Build, w.Build
 		c.pidFirst, c.pidLast = w.PID, w.PID
@@ -652,10 +707,16 @@ func (d *driver) connectOne(idx int) *client {
 	}
 	_ = conn.SetDeadline(time.Time{})
 	if d.cfg.Epoll {
-		fd,err:=takeTCPFD(conn)
-		if err!=nil {c.clean=false;c.err=err.Error();d.m.HandshakeFail.Add(1);_ = conn.Close();return c}
-		c.conn=nil
-		c.ep=&epClient{c:c,fd:fd,timerIndex:-1}
+		fd, err := takeTCPFD(conn)
+		if err != nil {
+			c.clean = false
+			c.err = err.Error()
+			d.m.HandshakeFail.Add(1)
+			_ = conn.Close()
+			return c
+		}
+		c.conn = nil
+		c.ep = &epClient{c: c, fd: fd, timerIndex: -1}
 		return c
 	}
 	go c.readLoop()
@@ -670,10 +731,16 @@ type countingReader struct{ r io.Reader }
 
 func (c *countingReader) Read(p []byte) (int, error) { return c.r.Read(p) }
 
-func bindAddressNoPort(network,address string,raw syscall.RawConn)error{
-	if network!="tcp4"{return nil}
+func bindAddressNoPort(network, address string, raw syscall.RawConn) error {
+	if network != "tcp4" {
+		return nil
+	}
 	var sockErr error
-	if err:=raw.Control(func(fd uintptr){sockErr=unix.SetsockoptInt(int(fd),unix.IPPROTO_IP,unix.IP_BIND_ADDRESS_NO_PORT,1)});err!=nil{return err}
+	if err := raw.Control(func(fd uintptr) {
+		sockErr = unix.SetsockoptInt(int(fd), unix.IPPROTO_IP, unix.IP_BIND_ADDRESS_NO_PORT, 1)
+	}); err != nil {
+		return err
+	}
 	return sockErr
 }
 
@@ -697,7 +764,9 @@ func socketCookie(conn net.Conn) (uint64, error) {
 }
 
 func (c *client) writeFrame(frame []byte) error {
-	if c.ep!=nil{return c.ep.send(frame)}
+	if c.ep != nil {
+		return c.ep.send(frame)
+	}
 	c.writeMu.Lock()
 	defer c.writeMu.Unlock()
 	if c.cfg.SendTimeout > 0 {
@@ -720,8 +789,10 @@ func (c *client) writeLoop() {
 	if c.startTraffic != nil {
 		select {
 		case <-c.startTraffic:
-		case <-c.stopSend: return
-		case <-c.done: return
+		case <-c.stopSend:
+			return
+		case <-c.done:
+			return
 		}
 	}
 	interval := c.interval
@@ -733,7 +804,7 @@ func (c *client) writeLoop() {
 	x ^= x >> 31
 	phase := time.Duration(x % uint64(interval))
 	next := time.Now().Add(phase)
-	c.window.origin=monoNow()+time.Until(next).Nanoseconds()
+	c.window.origin = monoNow() + time.Until(next).Nanoseconds()
 	timer := time.NewTimer(time.Hour)
 	if !timer.Stop() {
 		<-timer.C
@@ -788,10 +859,12 @@ func (c *client) writeLoop() {
 		if len(c.inflight) >= 64 {
 			c.mu.Unlock()
 			now := time.Now()
-			missed := int64(now.Sub(next)/interval)+1
-			if missed < 1 { missed=1 }
+			missed := int64(now.Sub(next)/interval) + 1
+			if missed < 1 {
+				missed = 1
+			}
 			c.m.MissedSchedules.Add(missed)
-			next = next.Add(time.Duration(missed)*interval)
+			next = next.Add(time.Duration(missed) * interval)
 			continue
 		}
 		c.sentDigest = cp.DigestStep(c.sentDigest, seq, c.payloadBuf)
@@ -815,7 +888,7 @@ func (c *client) writeLoop() {
 		if err == nil {
 			c.sent++
 			c.nextSend++
-			c.recordWindowSend(intended,w1)
+			c.recordWindowSend(intended, w1)
 		}
 		c.mu.Unlock()
 		if err != nil {
@@ -858,12 +931,16 @@ func (c *client) readLoop() {
 				c.finish(nil, false)
 				return
 			}
-			if c.endSeen.Load() && errors.Is(err,io.EOF) {
-				c.finish(nil,true)
+			if c.endSeen.Load() && errors.Is(err, io.EOF) {
+				c.finish(nil, true)
 				return
 			}
-			if errors.Is(err,io.EOF){c.m.EOFBeforeEnd.Add(1)}
-			if errors.Is(err,unix.ECONNRESET){c.m.Resets.Add(1)}
+			if errors.Is(err, io.EOF) {
+				c.m.EOFBeforeEnd.Add(1)
+			}
+			if errors.Is(err, unix.ECONNRESET) {
+				c.m.Resets.Add(1)
+			}
 			if c.m != nil && c.cfg != nil {
 				if ne, ok := err.(net.Error); ok && ne.Timeout() {
 					c.m.Timeouts.Add(1)
@@ -875,18 +952,20 @@ func (c *client) readLoop() {
 			c.fail(fmt.Errorf("read: %w", err))
 			return
 		}
-		if !c.handleFrame(h,payload,monoNow()){return}
+		if !c.handleFrame(h, payload, monoNow()) {
+			return
+		}
 	}
 }
 
 // Both transports use the same independent semantic verifier.
-func (c *client) handleFrame(h cp.Header,payload []byte,readAt int64) bool {
+func (c *client) handleFrame(h cp.Header, payload []byte, readAt int64) bool {
 	if h.SessionID != c.session {
 		c.m.ProtocolErrors.Add(1)
 		c.fail(cp.ErrSession)
 		return false
 	}
-	if c.endSeen.Load(){
+	if c.endSeen.Load() {
 		c.m.UnexpectedFrame.Add(1)
 		c.fail(errors.New("frame after validated END"))
 		return false
@@ -916,8 +995,10 @@ func (c *client) handleFrame(h cp.Header,payload []byte,readAt int64) bool {
 		c.serverDigest = cp.DigestStep(c.serverDigest, h.Sequence, payload)
 		c.expectedServer++
 		c.recordWindowReceive(readAt)
-		if c.lastServerDataAt>0{c.m.ServerGap.Observe(readAt-c.lastServerDataAt)}
-		c.lastServerDataAt=readAt
+		if c.lastServerDataAt > 0 {
+			c.m.ServerGap.Observe(readAt - c.lastServerDataAt)
+		}
+		c.lastServerDataAt = readAt
 		c.m.ServerFrames.Add(1)
 		binary.LittleEndian.PutUint64(c.ackPayload[0:8], h.Sequence)
 		binary.LittleEndian.PutUint64(c.ackPayload[8:16], c.serverDigest)
@@ -967,18 +1048,24 @@ func (c *client) handleFrame(h cp.Header,payload []byte,readAt int64) bool {
 		window := c.m.windowAck.Load()
 		// A cumulative ACK completes every outstanding frame through its
 		// sequence, so count every frame's latency, including the oldest.
-		measurement:=c.m.measurement.Load()
+		measurement := c.m.measurement.Load()
 		for _, acknowledged := range c.inflight[:idx+1] {
-			if measurement!=nil && measurement.contains(acknowledged.intended) && measurement.contains(readAt){c.window.acked++}
-			lat := readAt-acknowledged.intended
+			if measurement != nil && measurement.contains(acknowledged.intended) && measurement.contains(readAt) {
+				c.window.acked++
+			}
+			lat := readAt - acknowledged.intended
 			c.m.AckLatency.Observe(lat)
-			if window!=nil {window.Observe(lat)}
-			if acknowledged.sent==0 {c.m.AckSendTimeRace.Add(1)}else{
-				c.m.AckFromWrite.Observe(readAt-acknowledged.sent)
+			if window != nil {
+				window.Observe(lat)
+			}
+			if acknowledged.sent == 0 {
+				c.m.AckSendTimeRace.Add(1)
+			} else {
+				c.m.AckFromWrite.Observe(readAt - acknowledged.sent)
 			}
 		}
 		// Keep the allocated capacity instead of losing a slot on each ACK.
-		remaining := copy(c.inflight,c.inflight[idx+1:])
+		remaining := copy(c.inflight, c.inflight[idx+1:])
 		c.inflight = c.inflight[:remaining]
 		c.ackedSeq = a.Sequence
 		c.ackedDigest = a.Digest
@@ -995,26 +1082,28 @@ func (c *client) handleFrame(h cp.Header,payload []byte,readAt int64) bool {
 			// Server processing is within one clock domain. End-to-end ACK
 			// latency is measured on the client, but one-way clock subtraction
 			// between distinct machines is not valid.
-			if serverProc >= 0 { c.m.ServerProc.Observe(serverProc) }
-		} else {
-		if downstream < 0 {
-			c.m.DownstreamNeg.Add(1)
-		}
-		if rec.sent != 0 && serverProc >= 0 && downstream >= 0 {
-			c.m.ServerProc.Observe(serverProc)
-			c.m.Downstream.Observe(downstream)
-			if upstream >= 0 {
-				c.m.Upstream.Observe(upstream)
-			} else {
-				// The server observed the frame before this goroutine
-				// resumed after the write syscall. The post-write stamp is
-				// simply later than the receive event; this is scheduling
-				// interleaving, not a clock disagreement.
-				c.m.LateWriteStamp.Add(1)
+			if serverProc >= 0 {
+				c.m.ServerProc.Observe(serverProc)
 			}
-		} else if rec.sent != 0 {
-			c.m.ClockAnomalies.Add(1)
-		}
+		} else {
+			if downstream < 0 {
+				c.m.DownstreamNeg.Add(1)
+			}
+			if rec.sent != 0 && serverProc >= 0 && downstream >= 0 {
+				c.m.ServerProc.Observe(serverProc)
+				c.m.Downstream.Observe(downstream)
+				if upstream >= 0 {
+					c.m.Upstream.Observe(upstream)
+				} else {
+					// The server observed the frame before this goroutine
+					// resumed after the write syscall. The post-write stamp is
+					// simply later than the receive event; this is scheduling
+					// interleaving, not a clock disagreement.
+					c.m.LateWriteStamp.Add(1)
+				}
+			} else if rec.sent != 0 {
+				c.m.ClockAnomalies.Add(1)
+			}
 		}
 		c.m.AckProcess.Observe(monoNow() - readAt)
 	case cp.TypeMigrated:
@@ -1057,16 +1146,27 @@ func (c *client) handleFrame(h cp.Header,payload []byte,readAt int64) bool {
 				end.Frames, c.expectedServer, end.Bytes, c.expectedServer*uint64(c.payload)))
 			return false
 		}
-		if !c.checkFinalAcks(){return false}
+		if !c.checkFinalAcks() {
+			return false
+		}
 		c.endSeen.Store(true)
-		if c.ep!=nil{
-			c.ep.endPending=true
-			if err:=c.ep.finishWrite();err!=nil{c.fail(err);return false}
+		if c.ep != nil {
+			c.ep.endPending = true
+			if err := c.ep.finishWrite(); err != nil {
+				c.fail(err)
+				return false
+			}
 			return true
 		}
-		tc,ok:=c.conn.(*net.TCPConn)
-		if !ok {c.fail(errors.New("expected TCP for final half-close"));return false}
-		if err:=tc.CloseWrite();err!=nil{c.fail(err);return false}
+		tc, ok := c.conn.(*net.TCPConn)
+		if !ok {
+			c.fail(errors.New("expected TCP for final half-close"))
+			return false
+		}
+		if err := tc.CloseWrite(); err != nil {
+			c.fail(err)
+			return false
+		}
 		return true
 	case cp.TypeWelcome:
 		c.m.UnexpectedFrame.Add(1)
@@ -1083,9 +1183,11 @@ func (c *client) handleFrame(h cp.Header,payload []byte,readAt int64) bool {
 	}
 	return true
 }
-func(c *client)sameEndpoint()bool{
-	if c.ep!=nil{return c.ep.sameIdentity()}
-	return c.conn.LocalAddr().String()==c.localAddr && c.conn.RemoteAddr().String()==c.remoteAddr
+func (c *client) sameEndpoint() bool {
+	if c.ep != nil {
+		return c.ep.sameIdentity()
+	}
+	return c.conn.LocalAddr().String() == c.localAddr && c.conn.RemoteAddr().String() == c.remoteAddr
 }
 
 func (c *client) checkFinalAcks() bool {
@@ -1126,42 +1228,46 @@ func (c *client) finish(err error, clean bool) {
 			c.clean = true
 			c.m.CleanEnds.Add(1)
 		}
-		if c.ep!=nil {c.ep.close()} else if c.conn!=nil {_ = c.conn.Close()}
+		if c.ep != nil {
+			c.ep.close()
+		} else if c.conn != nil {
+			_ = c.conn.Close()
+		}
 		close(c.done)
 		c.m.Finished.Add(1)
 	})
 }
 
 type Result struct {
-	StartedAt  string                   `json:"started_at"`
-	EndedAt    string                   `json:"ended_at"`
-	Config     Config                   `json:"config"`
-	Counters   map[string]int64         `json:"counters"`
-	AckLatency telemetry.HistogramView  `json:"ack_latency"`
-	ScheduleLag telemetry.HistogramView `json:"schedule_lag"`
-	ServerGap  telemetry.HistogramView  `json:"server_gap"`
-	WriteLatency telemetry.HistogramView `json:"write_latency"`
-	AckTransport telemetry.HistogramView `json:"ack_transport"`
-	AckProcess   telemetry.HistogramView `json:"ack_process"`
-	AckFromWrite telemetry.HistogramView `json:"ack_from_write"`
-	Upstream     telemetry.HistogramView `json:"upstream"`
-	Downstream   telemetry.HistogramView `json:"downstream"`
-	ServerProc   telemetry.HistogramView `json:"server_proc"`
-	Runtime    telemetry.Runtime        `json:"runtime"`
-	WindowAck  *telemetry.HistogramView `json:"window_ack,omitempty"`
-	Connect    telemetry.HistogramView  `json:"connect"`
-	Handshake  telemetry.HistogramView  `json:"handshake"`
-	Builds     map[string]int64         `json:"builds"`
-	PIDs       map[string]int64         `json:"pids"`
-	Errors     []string                 `json:"errors"`
-	Violations int64                    `json:"violations"`
-	CleanEnds  int64                    `json:"clean_ends"`
-	Progress ConnectionProgress `json:"connection_progress"`
-	WindowProgress WindowProgress `json:"window_progress"`
-	Established int64                   `json:"established"`
-	StopRequested bool                  `json:"stop_requested"`
-	AckPending int64                    `json:"ack_pending"`
-	Note       string                   `json:"note"`
+	StartedAt      string                   `json:"started_at"`
+	EndedAt        string                   `json:"ended_at"`
+	Config         Config                   `json:"config"`
+	Counters       map[string]int64         `json:"counters"`
+	AckLatency     telemetry.HistogramView  `json:"ack_latency"`
+	ScheduleLag    telemetry.HistogramView  `json:"schedule_lag"`
+	ServerGap      telemetry.HistogramView  `json:"server_gap"`
+	WriteLatency   telemetry.HistogramView  `json:"write_latency"`
+	AckTransport   telemetry.HistogramView  `json:"ack_transport"`
+	AckProcess     telemetry.HistogramView  `json:"ack_process"`
+	AckFromWrite   telemetry.HistogramView  `json:"ack_from_write"`
+	Upstream       telemetry.HistogramView  `json:"upstream"`
+	Downstream     telemetry.HistogramView  `json:"downstream"`
+	ServerProc     telemetry.HistogramView  `json:"server_proc"`
+	Runtime        telemetry.Runtime        `json:"runtime"`
+	WindowAck      *telemetry.HistogramView `json:"window_ack,omitempty"`
+	Connect        telemetry.HistogramView  `json:"connect"`
+	Handshake      telemetry.HistogramView  `json:"handshake"`
+	Builds         map[string]int64         `json:"builds"`
+	PIDs           map[string]int64         `json:"pids"`
+	Errors         []string                 `json:"errors"`
+	Violations     int64                    `json:"violations"`
+	CleanEnds      int64                    `json:"clean_ends"`
+	Progress       ConnectionProgress       `json:"connection_progress"`
+	WindowProgress WindowProgress           `json:"window_progress"`
+	Established    int64                    `json:"established"`
+	StopRequested  bool                     `json:"stop_requested"`
+	AckPending     int64                    `json:"ack_pending"`
+	Note           string                   `json:"note"`
 }
 
 var startedAt = time.Now()
@@ -1185,44 +1291,44 @@ func (d *driver) result(clients []*client, note string) Result {
 		m.AckDigestFails.Load() + m.AckSeqErrors.Load() + m.AckUnackedFinal.Load() + m.EndMismatch.Load() +
 		m.UnexpectedFrame.Load() + m.CookieChanges.Load() + m.EndpointChanges.Load()
 	c := map[string]int64{
-		"attempted":           m.Attempted.Load(),
-		"established":         m.Established.Load(),
-		"connected":           m.Connected.Load(),
-		"connect_failed":      m.ConnectFailed.Load(),
-		"handshake_failed":    m.HandshakeFail.Load(),
-		"finished":            m.Finished.Load(),
-		"clean_ends":          m.CleanEnds.Load(),
-		"reconnects":          m.Reconnects.Load(),
-		"eof_before_end":      m.EOFBeforeEnd.Load(),
-		"resets":              m.Resets.Load(),
-		"timeouts":            m.Timeouts.Load(),
-		"write_errors":        m.WriteErrors.Load(),
-		"read_errors":         m.ReadErrors.Load(),
-		"protocol_errors":     m.ProtocolErrors.Load(),
-		"client_frames_sent":  m.ClientSent.Load(),
-		"client_frames_acked": m.ClientFramesAcked.Load(),
-		"ack_digest_failures": m.AckDigestFails.Load(),
-		"ack_seq_errors":      m.AckSeqErrors.Load(),
-		"ack_unacked_final":   m.AckUnackedFinal.Load(),
-		"duplicate_acks":      m.DuplicateAcks.Load(),
-		"server_frames":       m.ServerFrames.Load(),
-		"server_seq_errors":   m.ServerSeqErrors.Load(),
-		"server_checksum":     m.ServerChecksum.Load(),
-		"server_pattern":      m.ServerPattern.Load(),
-		"server_size":         m.ServerSize.Load(),
-		"end_mismatch":        m.EndMismatch.Load(),
-		"unexpected_frames":   m.UnexpectedFrame.Load(),
-		"migrated_markers":    m.MigratedMarkers.Load(),
-		"clients_migrated":    m.ClientsMigrated.Load(),
-		"cookie_changes":      m.CookieChanges.Load(),
-		"endpoint_changes":    m.EndpointChanges.Load(),
-		"missed_schedules":    m.MissedSchedules.Load(),
-		"ack_send_time_race":  m.AckSendTimeRace.Load(),
-		"clock_anomalies":     m.ClockAnomalies.Load(),
-		"late_write_stamp":    m.LateWriteStamp.Load(),
-		"upstream_negative":   m.UpstreamNeg.Load(),
+		"attempted":            m.Attempted.Load(),
+		"established":          m.Established.Load(),
+		"connected":            m.Connected.Load(),
+		"connect_failed":       m.ConnectFailed.Load(),
+		"handshake_failed":     m.HandshakeFail.Load(),
+		"finished":             m.Finished.Load(),
+		"clean_ends":           m.CleanEnds.Load(),
+		"reconnects":           m.Reconnects.Load(),
+		"eof_before_end":       m.EOFBeforeEnd.Load(),
+		"resets":               m.Resets.Load(),
+		"timeouts":             m.Timeouts.Load(),
+		"write_errors":         m.WriteErrors.Load(),
+		"read_errors":          m.ReadErrors.Load(),
+		"protocol_errors":      m.ProtocolErrors.Load(),
+		"client_frames_sent":   m.ClientSent.Load(),
+		"client_frames_acked":  m.ClientFramesAcked.Load(),
+		"ack_digest_failures":  m.AckDigestFails.Load(),
+		"ack_seq_errors":       m.AckSeqErrors.Load(),
+		"ack_unacked_final":    m.AckUnackedFinal.Load(),
+		"duplicate_acks":       m.DuplicateAcks.Load(),
+		"server_frames":        m.ServerFrames.Load(),
+		"server_seq_errors":    m.ServerSeqErrors.Load(),
+		"server_checksum":      m.ServerChecksum.Load(),
+		"server_pattern":       m.ServerPattern.Load(),
+		"server_size":          m.ServerSize.Load(),
+		"end_mismatch":         m.EndMismatch.Load(),
+		"unexpected_frames":    m.UnexpectedFrame.Load(),
+		"migrated_markers":     m.MigratedMarkers.Load(),
+		"clients_migrated":     m.ClientsMigrated.Load(),
+		"cookie_changes":       m.CookieChanges.Load(),
+		"endpoint_changes":     m.EndpointChanges.Load(),
+		"missed_schedules":     m.MissedSchedules.Load(),
+		"ack_send_time_race":   m.AckSendTimeRace.Load(),
+		"clock_anomalies":      m.ClockAnomalies.Load(),
+		"late_write_stamp":     m.LateWriteStamp.Load(),
+		"upstream_negative":    m.UpstreamNeg.Load(),
 		"server_proc_negative": m.ServerProcNeg.Load(),
-		"downstream_negative": m.DownstreamNeg.Load(),
+		"downstream_negative":  m.DownstreamNeg.Load(),
 	}
 	var windowView *telemetry.HistogramView
 	if h := m.windowAck.Load(); h != nil {
@@ -1236,33 +1342,33 @@ func (d *driver) result(clients []*client, note string) Result {
 	}
 	d.wmu.Unlock()
 	return Result{
-		StartedAt: startedAt.UTC().Format(time.RFC3339Nano),
-		EndedAt: time.Now().UTC().Format(time.RFC3339Nano),
-		Config: d.cfg,
-		Counters: c,
-		AckLatency: m.AckLatency.Snapshot(),
-		ScheduleLag: m.ScheduleLag.Snapshot(),
-		ServerGap: m.ServerGap.Snapshot(),
+		StartedAt:    startedAt.UTC().Format(time.RFC3339Nano),
+		EndedAt:      time.Now().UTC().Format(time.RFC3339Nano),
+		Config:       d.cfg,
+		Counters:     c,
+		AckLatency:   m.AckLatency.Snapshot(),
+		ScheduleLag:  m.ScheduleLag.Snapshot(),
+		ServerGap:    m.ServerGap.Snapshot(),
 		WriteLatency: m.WriteLatency.Snapshot(),
 		AckTransport: m.AckTransport.Snapshot(),
-		AckProcess: m.AckProcess.Snapshot(),
+		AckProcess:   m.AckProcess.Snapshot(),
 		AckFromWrite: m.AckFromWrite.Snapshot(),
-		Upstream: m.Upstream.Snapshot(),
-		Downstream: m.Downstream.Snapshot(),
-		ServerProc: m.ServerProc.Snapshot(),
-		Runtime: telemetry.RuntimeSnapshot(),
-		WindowAck: windowView,
-		Connect: m.ConnectTime.Snapshot(),
-		Handshake: m.HandshakeTime.Snapshot(),
-		Builds: builds, PIDs: pids, Errors: errs,
-		Violations: violations,
-		CleanEnds: m.CleanEnds.Load(),
-		Progress: summarizeConnections(clients),
-		WindowProgress: summarizeWindow(clients,m.measurement.Load()),
-		Established: m.Established.Load(),
-		StopRequested: d.stopRequested.Load(),
-		AckPending: m.ClientSent.Load() - m.ClientFramesAcked.Load(),
-		Note: note,
+		Upstream:     m.Upstream.Snapshot(),
+		Downstream:   m.Downstream.Snapshot(),
+		ServerProc:   m.ServerProc.Snapshot(),
+		Runtime:      telemetry.RuntimeSnapshot(),
+		WindowAck:    windowView,
+		Connect:      m.ConnectTime.Snapshot(),
+		Handshake:    m.HandshakeTime.Snapshot(),
+		Builds:       builds, PIDs: pids, Errors: errs,
+		Violations:     violations,
+		CleanEnds:      m.CleanEnds.Load(),
+		Progress:       summarizeConnections(clients),
+		WindowProgress: summarizeWindow(clients, m.measurement.Load()),
+		Established:    m.Established.Load(),
+		StopRequested:  d.stopRequested.Load(),
+		AckPending:     m.ClientSent.Load() - m.ClientFramesAcked.Load(),
+		Note:           note,
 	}
 }
 
@@ -1291,7 +1397,7 @@ func (d *driver) writeOutputs(res Result, clients []*client) {
 				c.mu.Unlock()
 				_ = w.Write([]string{
 					strconv.Itoa(c.idx), strconv.FormatUint(c.session, 10), strconv.FormatUint(c.clientCookie, 10), strconv.FormatUint(c.cookie, 10),
-					strconv.FormatBool(c.conn != nil || c.ep!=nil), strconv.FormatInt(sent, 10), strconv.FormatInt(acked, 10),
+					strconv.FormatBool(c.conn != nil || c.ep != nil), strconv.FormatInt(sent, 10), strconv.FormatInt(acked, 10),
 					strconv.FormatUint(c.expectedServer, 10), strconv.Itoa(c.migrations), strconv.FormatBool(c.clean),
 					c.buildFirst, c.buildLast, strconv.FormatUint(uint64(c.pidFirst), 10), strconv.FormatUint(uint64(c.pidLast), 10), c.err,
 				})
@@ -1307,9 +1413,15 @@ func (d *driver) writeOutputs(res Result, clients []*client) {
 
 func (d *driver) finish(clients []*client, closing *atomic.Bool, mark bool) {
 	closing.Store(true)
-	for _,c:=range clients{
-		if c==nil {continue}
-		if c.ep!=nil {c.ep.close()} else if c.conn!=nil {_ = c.conn.Close()}
+	for _, c := range clients {
+		if c == nil {
+			continue
+		}
+		if c.ep != nil {
+			c.ep.close()
+		} else if c.conn != nil {
+			_ = c.conn.Close()
+		}
 	}
 }
 
@@ -1354,7 +1466,7 @@ func (d *driver) handleWindowStop(w http.ResponseWriter, r *http.Request) {
 	d.lastWindow = &v
 	d.wmu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{"window":"stopped","ack_latency":v})
+	_ = json.NewEncoder(w).Encode(map[string]any{"window": "stopped", "ack_latency": v})
 }
 
 func (d *driver) handleAbort(w http.ResponseWriter, r *http.Request) {

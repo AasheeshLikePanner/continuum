@@ -4,12 +4,14 @@
 package loadgen
 
 import (
+	"encoding/binary"
 	"errors"
 	"fmt"
 	cp "github.com/aasheesh/continuum/internal/clientproto"
 	"github.com/aasheesh/continuum/internal/protocol"
 	"golang.org/x/sys/unix"
 	"net"
+	"net/netip"
 	"os"
 	"sync/atomic"
 	"time"
@@ -94,7 +96,6 @@ type epClient struct {
 	dataStarted                                  int64
 	batchingAck                                  bool
 	pendingAck                                   []byte
-	combineBuf                                   []byte
 	deferring                                    bool
 }
 
@@ -112,7 +113,7 @@ type epLoop struct {
 	dynamicOut               bool
 	scratch                  []byte
 	payload, frame, ackFrame []byte
-	ackBatch                 []byte
+	ackBatch, combineBuf     []byte
 	ackPayload               [32]byte
 	stopping                 bool
 	lateCoalesce             bool
@@ -171,35 +172,55 @@ func takeTCPFD(conn net.Conn) (int, error) {
 	return fd, nil
 }
 
-func endpointString(sa unix.Sockaddr) string {
-	switch a := sa.(type) {
-	case *unix.SockaddrInet4:
-		return (&net.TCPAddr{IP: net.IP(a.Addr[:]), Port: a.Port}).String()
-	case *unix.SockaddrInet6:
-		zone := ""
-		if a.ZoneId != 0 {
-			if i, err := net.InterfaceByIndex(int(a.ZoneId)); err == nil {
-				zone = i.Name
-			}
-		}
-		return (&net.TCPAddr{IP: net.IP(a.Addr[:]), Port: a.Port, Zone: zone}).String()
+// Re-read the numeric endpoint on every identity check. Using caller-owned
+// sockaddr storage avoids the heap objects allocated by unix.Getsockname and
+// unix.Getpeername. Both syscalls take a socklen_t* and return network-order
+// ports. Unknown families, lengths and unresolved zones fail closed.
+func socketEndpoint(fd int, peer bool) netip.AddrPort {
+	op := uintptr(unix.SYS_GETSOCKNAME)
+	if peer {
+		op = unix.SYS_GETPEERNAME
 	}
-	return ""
+	var raw unix.RawSockaddrAny
+	size := uint32(unsafe.Sizeof(raw))
+	_, _, errno := unix.Syscall(op, uintptr(fd), uintptr(unsafe.Pointer(&raw)), uintptr(unsafe.Pointer(&size)))
+	if errno != 0 {
+		return netip.AddrPort{}
+	}
+	switch raw.Addr.Family {
+	case unix.AF_INET:
+		if size != unix.SizeofSockaddrInet4 {
+			return netip.AddrPort{}
+		}
+		a := (*unix.RawSockaddrInet4)(unsafe.Pointer(&raw))
+		port := binary.BigEndian.Uint16((*[2]byte)(unsafe.Pointer(&a.Port))[:])
+		return netip.AddrPortFrom(netip.AddrFrom4(a.Addr), port)
+	case unix.AF_INET6:
+		if size != unix.SizeofSockaddrInet6 {
+			return netip.AddrPort{}
+		}
+		a := (*unix.RawSockaddrInet6)(unsafe.Pointer(&raw))
+		ip := netip.AddrFrom16(a.Addr).Unmap()
+		if a.Scope_id != 0 {
+			i, err := net.InterfaceByIndex(int(a.Scope_id))
+			if err != nil || !ip.Is6() {
+				return netip.AddrPort{}
+			}
+			ip = ip.WithZone(i.Name)
+		}
+		port := binary.BigEndian.Uint16((*[2]byte)(unsafe.Pointer(&a.Port))[:])
+		return netip.AddrPortFrom(ip, port)
+	}
+	return netip.AddrPort{}
 }
+
 func (e *epClient) sameIdentity() bool {
 	cookie, err := unix.GetsockoptUint64(e.fd, unix.SOL_SOCKET, 57)
 	if err != nil || cookie != e.c.clientCookie {
 		return false
 	}
-	local, err := unix.Getsockname(e.fd)
-	if err != nil {
-		return false
-	}
-	remote, err := unix.Getpeername(e.fd)
-	if err != nil {
-		return false
-	}
-	return endpointString(local) == e.c.localAddr && endpointString(remote) == e.c.remoteAddr
+	return e.c.localAddr.IsValid() && e.c.remoteAddr.IsValid() &&
+		socketEndpoint(e.fd, false) == e.c.localAddr && socketEndpoint(e.fd, true) == e.c.remoteAddr
 }
 func (e *epClient) close() {
 	if e.fd < 0 {
@@ -242,14 +263,27 @@ func (e *epClient) written(n int) {
 	e.owner.pendingData--
 }
 
-func (e *epClient) prepareDataWrite(frame []byte) []byte {
-	e.dataRemaining = len(e.pendingAck) + len(frame)
+// With one writer per verifier loop, only unflushed bytes need to be private
+// to the socket. send copies any unwritten tail into e.out before returning.
+// The returned slice must be consumed before preparing the next loop write.
+func (e *epClient) prependAck(frame []byte) []byte {
 	if len(e.pendingAck) == 0 {
 		return frame
 	}
-	e.combineBuf = append(append(e.combineBuf[:0], e.pendingAck...), frame...)
+	l := e.owner
+	n := len(e.pendingAck) + len(frame)
+	if cap(l.combineBuf) < n {
+		l.combineBuf = make([]byte, 0, n)
+	}
+	l.combineBuf = append(append(l.combineBuf[:0], e.pendingAck...), frame...)
 	e.pendingAck = e.pendingAck[:0]
-	return e.combineBuf
+	return l.combineBuf
+}
+
+func (e *epClient) prepareDataWrite(frame []byte) []byte {
+	wire := e.prependAck(frame)
+	e.dataRemaining = len(wire)
+	return wire
 }
 func (e *epClient) appendOut(b []byte) error {
 	l := e.owner
@@ -275,12 +309,26 @@ func (e *epClient) watchWrite(on bool) error {
 	e.writeWatched = on
 	return nil
 }
+
+// stageAck stages a DATA acknowledgement while the read chunk is being parsed.
+func (e *epClient) stageAck(b []byte, now int64) bool {
+	// Once an ACK in this chunk is due immediately, no later ACK can
+	// join pendingAck: that buffer goes on the wire before ackBatch.
+	if (!e.batchingAck || len(e.owner.ackBatch) == 0) && e.canDeferAck(now) {
+		e.pendingAck = append(e.pendingAck, b...)
+		return true
+	}
+	if e.batchingAck {
+		e.owner.ackBatch = append(e.owner.ackBatch, b...)
+		return true
+	}
+	return false
+}
 func (e *epClient) send(b []byte) error {
 	if e.fd < 0 {
 		return errors.New("epoll verifier closed")
 	}
-	if e.deferring && e.canDeferAck(monoNow()) {
-		e.pendingAck = append(e.pendingAck, b...)
+	if e.deferring && e.stageAck(b, monoNow()) {
 		return nil
 	}
 	if e.batchingAck {
@@ -395,6 +443,7 @@ func (e *epClient) finishWrite() error {
 	}
 	return nil
 }
+
 const ackDeferWindow = int64(15 * 1000 * 1000)
 
 // canDeferAck holds a verifier ACK for a few milliseconds until this
@@ -488,6 +537,7 @@ func (e *epClient) deliver(h cp.Header, p []byte) bool {
 	c.ackFrame = nil
 	return ok
 }
+
 // consume parses every frame in one read chunk. ACK frames produced while
 // parsing the same chunk are coalesced into a single write: a verifier that
 // has fallen behind reads several frames at once, and per-frame writes would
@@ -510,14 +560,7 @@ func (e *epClient) consume(b []byte) error {
 					return nil
 				}
 			}
-			var werr error
-			if len(e.pendingAck) > 0 {
-				e.combineBuf = append(append(e.combineBuf[:0], e.pendingAck...), batch...)
-				e.pendingAck = e.pendingAck[:0]
-				werr = e.send(e.combineBuf)
-			} else {
-				werr = e.send(batch)
-			}
+			werr := e.send(e.prependAck(batch))
 			if werr != nil && err == nil {
 				err = werr
 			}
@@ -657,6 +700,7 @@ func (l *epLoop) service(e *epClient, read, write, allowShort bool) {
 		}
 	}
 }
+
 // epPhase returns the verifier DATA phase from the same per-session slot grid
 // the server uses (see protocol.TimerPhase).
 func epPhase(id uint64, interval int64) int64 {

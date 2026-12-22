@@ -1,4 +1,61 @@
-# Continuum — local agent handoff (2026-12-16)
+# Continuum — local agent handoff (updated 2026-12-22)
+
+## Current checkpoint and evidence (read this first)
+
+**1M canonical acceptance has not passed.** This release consolidates the verified local source atop the existing main history without relaxing any gate. It does not claim migration of TCP connections between physical machines; the tested mechanism is live process replacement on the same Linux server.
+
+### Work consolidated
+
+- `0066cd0`: coalesced verifier partial-write accounting, overdue slot regression tests.
+- `1890936`, `f58c20c`: bounded 50K diagnostic workflow with ten scheduled upgrade windows (not canonical); fixes diagnostic schedule spacing and trailing window.
+- `99c970d`, `5e083f3`: reuse loop-owned ACK and control frame scratch storage; numeric kernel socket identity checking; retain private unsent-tail storage on short writes. No weakening of cookie/endpoint or digest checks.
+- Verifier ACK wire order: an actual loopback TCP regression reproduced sequence 1 arriving before sequence 0 at the 15 ms ACK deferral boundary. Once an immediate ACK is staged, later ACKs stay in the immediate batch; pending earlier ACKs still precede the batch. Regression and related TCP coalescing/partial-write checks passed ten repeats. No claim that this explains the prior 50K failures.
+- Early hard descriptor preflight now fails before inventory/SSH/network probing when local hard nofile cannot support 1,004,096 descriptors. The full preflight still checks fs.nr_open, aggregate file handles, independent verifier hosts, memory and ports. New boundary tests do not change the workload or success thresholds.
+
+### What actually passed
+
+| Evidence | Result | Scope |
+|---|---|---|
+| Prior canonical3-report.json | 100,000 original connections, 300.22 s, 10 upgrades, ~199,886 combined DATA/s, 99.874% worst-hop throughput retention; 0 lost/duplicate/corrupt/reconnected connections | Established prior 100K result, not proof for this latest revision |
+| c250k-mig0 | 250,000 TCP connections, 40 s, **zero upgrades**, 499,947 combined messages/s, ACK p99 5 ms, RSS 152.8 MiB | Steady-state diagnostic only |
+| c250k-mig1 | One upgrade: handoff p99 15 ms, retention 100.2%, 0 protocol violations; late ACK p99 1000 ms bucket, 97.6% offered delivery | Failed full gates |
+| [Later 50K CI diagnostic](https://github.com/AasheeshLikePanner/continuum/actions/runs/49814230371) | One of four runs passed; three failed ACK latency gate; both catch-up-enabled trials failed | Not repeatable; no release claim for 50K |
+| Latest local TCP reactor transfer test | Three runs × 6,000 original TCP sockets × 10 same-process handoffs; 180,000 markers, 93,049/93,049 client DATA ACKs, 18,000 clean ENDs, no recorded violations or missed slots; ACK p99 buckets 50/90/15 ms | **Same process only**; does not exercise SCM_RIGHTS process replacement or fixed-duration canonical benchmark |
+
+Raw, compact evidence is in [docs/evidence/2026-12-17-tcp](evidence/2026-12-17-tcp/); historical 250K measurements and failed larger scales are in [experiment-ledger.md](experiment-ledger.md). 500K diagnostics delivered about 559K of 1M offered combined messages/s, with failed correctness/upgrade gates; no 750K or 1M run completed.
+
+### Measured hot paths (Linux amd64, Go 1.25.14, 5 threads)
+
+Median microbenchmark times, not whole-program throughput: kernel identity check 2,026 → 1,407 ns/op (352 → 0 B/op); first coalesced ACK+DATA frame assembly 196.8 → 24.71 ns/op (288 → 0 B/op); server ACK 78.40 → 29.34 ns/op; MIGRATED 74.48 → 31.59 ns/op; WELCOME 224.1 → 36.54 ns/op; END 59.76 → 29.93 ns/op. All final named frame/identity operations allocate zero bytes/op. The profiling trials still show kernel syscalls as a primary CPU cost; different wall durations prohibit interpreting this as a whole-system speedup.
+
+### Concrete blockers and next run
+
+- Current sandbox hard nofile: 16,384, before server acceptance needs 1,004,096; conntrack max 262,144; ~9.7 GiB RAM; no separately provisioned verifier hosts.
+- Linux Unix-domain SOCK_SEQPACKET/SCM_RIGHTS control listener and netlink probe blocked by sandbox. Local same-process TCP handoff is not a substitute.
+- Safe next move is one dedicated, authorized Linux server with adequate CPU, stock kernel/socket limits and memory; independent verifier hosts with sufficient port capacity and matching verified binary. Use [million-acceptance.md](million-acceptance.md) preflight and the complete original gates below. No sysctl changes, hidden reconnects, gate relaxation, paid provisioning, or extrapolated success.
+- Keep verifier catch-up optional; the CI sample does not justify enabling it by default. First repeat controlled 50K and 250K process handoff with isolated CPU/network conditions, confirm reproducible throughput and latency; profile verifier scheduling/write lateness, TCP/softirq and migration backlog separately. Increase scale only after repeated passes. Keep the 500K/750K/1M acceptance thresholds unchanged.
+
+### Reproduction on Linux
+
+```sh
+go test ./... -count=1
+go test -race ./... -count=1
+go vet ./...
+python3 -B -m unittest discover -s scripts -p test_accept_million.py
+go test ./internal/loadgen -run '^$' -bench '^BenchmarkVerifier(MigrationIdentity|FirstCoalescedWrite)$' -benchmem -benchtime=500ms -count=5
+go test ./internal/protocol -run '^$' -bench '^BenchmarkControlFrame$' -benchmem -benchtime=300ms -count=3
+# Isolated, opt-in diagnostic only; requires local descriptor headroom:
+export CONTINUUM_SHORT_READ=1 CONTINUUM_DYNAMIC_OUT=1 CONTINUUM_BUCKET_TIMERS=1
+export CONTINUUM_VERIFIER_BUCKETS=1 CONTINUUM_BATCH_COUNTERS=1
+CONTINUUM_LOOPBACK_TEST_CONNECTIONS=6000 go test ./internal/loadgen -run '^TestLoopbackReactorTransfers$' -timeout=80s -count=3 -v
+```
+
+Use the canonical protected command described below only on the dedicated lab, after preflight passes. This handoff does not assert a verified 1M host or purchase.
+
+---
+
+## Original architecture and acceptance plan (2026-12-16)
+
 
 ## Mission and stop condition
 

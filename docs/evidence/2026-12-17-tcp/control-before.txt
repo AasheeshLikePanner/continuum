@@ -1,0 +1,18 @@
+goos: linux
+goarch: amd64
+pkg: github.com/aasheesh/continuum/internal/protocol
+cpu: INTEL(R) XEON(R) PLATINUM 8573C
+BenchmarkControlFrame/ACK-5         	 4683934	        93.38 ns/op	      32 B/op	       1 allocs/op
+BenchmarkControlFrame/ACK-5         	 7775349	        78.40 ns/op	      32 B/op	       1 allocs/op
+BenchmarkControlFrame/ACK-5         	 7177294	        56.35 ns/op	      32 B/op	       1 allocs/op
+BenchmarkControlFrame/MIGRATED-5    	 5254940	        84.13 ns/op	      48 B/op	       1 allocs/op
+BenchmarkControlFrame/MIGRATED-5    	 5971726	        74.48 ns/op	      48 B/op	       1 allocs/op
+BenchmarkControlFrame/MIGRATED-5    	 7252426	        60.31 ns/op	      48 B/op	       1 allocs/op
+BenchmarkControlFrame/WELCOME-5     	 1377814	       229.6 ns/op	     176 B/op	       2 allocs/op
+BenchmarkControlFrame/WELCOME-5     	 1453224	       210.3 ns/op	     176 B/op	       2 allocs/op
+BenchmarkControlFrame/WELCOME-5     	 1372188	       224.1 ns/op	     176 B/op	       2 allocs/op
+BenchmarkControlFrame/END-5         	 7814683	        59.76 ns/op	      32 B/op	       1 allocs/op
+BenchmarkControlFrame/END-5         	 7476045	        58.85 ns/op	      32 B/op	       1 allocs/op
+BenchmarkControlFrame/END-5         	 7399021	        66.35 ns/op	      32 B/op	       1 allocs/op
+PASS
+ok  	github.com/aasheesh/continuum/internal/protocol	5.136s

@@ -1,0 +1,16 @@
+goos: linux
+goarch: amd64
+pkg: github.com/aasheesh/continuum/internal/loadgen
+cpu: INTEL(R) XEON(R) PLATINUM 8573C
+BenchmarkVerifierMigrationIdentity-5     	  581161	      1068 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifierMigrationIdentity-5     	  503894	      1407 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifierMigrationIdentity-5     	  518558	      1861 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifierMigrationIdentity-5     	  757678	      1415 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifierMigrationIdentity-5     	  538764	      1373 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifierFirstCoalescedWrite-5   	21091507	        31.00 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifierFirstCoalescedWrite-5   	26966596	        24.71 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifierFirstCoalescedWrite-5   	32557545	        27.03 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifierFirstCoalescedWrite-5   	29682607	        20.13 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifierFirstCoalescedWrite-5   	27535724	        23.95 ns/op	       0 B/op	       0 allocs/op
+PASS
+ok  	github.com/aasheesh/continuum/internal/loadgen	7.652s

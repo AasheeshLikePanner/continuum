@@ -119,6 +119,8 @@ type Reactor struct {
 
 	scratch  []byte
 	frameBuf []byte
+	// Independent of frameBuf: AppendFrame copies these bytes before reuse.
+	controlBuf [42 + 256]byte // largest valid control payload: WELCOME + build
 
 	hot hotCounters // reactor-owned, published between bounded rounds
 	trafficArmed bool // reactor-owned

@@ -17,6 +17,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/pprof"
+	"net/netip"
 	"os"
 	"sort"
 	"strconv"
@@ -208,8 +209,8 @@ type client struct {
 	buildLast    string
 	pidFirst     uint32
 	pidLast      uint32
-	localAddr    string
-	remoteAddr   string
+	localAddr    netip.AddrPort
+	remoteAddr   netip.AddrPort
 
 	writeMu            sync.Mutex
 	writeDeadlineUntil time.Time
@@ -610,8 +611,8 @@ func (d *driver) connectOne(idx int) *client {
 	}
 	d.m.Connected.Add(1)
 	c.conn = conn
-	c.localAddr = conn.LocalAddr().String()
-	c.remoteAddr = conn.RemoteAddr().String()
+	c.localAddr = tcpEndpoint(conn.LocalAddr())
+	c.remoteAddr = tcpEndpoint(conn.RemoteAddr())
 	if tc, ok := conn.(*net.TCPConn); ok {
 		_ = tc.SetNoDelay(true)
 	}
@@ -1183,11 +1184,22 @@ func (c *client) handleFrame(h cp.Header, payload []byte, readAt int64) bool {
 	}
 	return true
 }
+
+func tcpEndpoint(addr net.Addr) netip.AddrPort {
+	tc, ok := addr.(*net.TCPAddr)
+	if !ok || tc == nil {
+		return netip.AddrPort{}
+	}
+	ap := tc.AddrPort()
+	return netip.AddrPortFrom(ap.Addr().Unmap(), ap.Port())
+}
+
 func (c *client) sameEndpoint() bool {
 	if c.ep != nil {
 		return c.ep.sameIdentity()
 	}
-	return c.conn.LocalAddr().String() == c.localAddr && c.conn.RemoteAddr().String() == c.remoteAddr
+	return c.localAddr.IsValid() && c.remoteAddr.IsValid() &&
+		tcpEndpoint(c.conn.LocalAddr()) == c.localAddr && tcpEndpoint(c.conn.RemoteAddr()) == c.remoteAddr
 }
 
 func (c *client) checkFinalAcks() bool {

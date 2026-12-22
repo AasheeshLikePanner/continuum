@@ -1,0 +1,105 @@
+=== RUN   TestVerifierDeadlineQueues
+--- PASS: TestVerifierDeadlineQueues (0.02s)
+=== RUN   TestVerifierIdentityRejectsEitherEndpointAndCookie
+=== RUN   TestVerifierIdentityRejectsEitherEndpointAndCookie/tcp4
+=== RUN   TestVerifierIdentityRejectsEitherEndpointAndCookie/tcp6
+--- PASS: TestVerifierIdentityRejectsEitherEndpointAndCookie (0.00s)
+    --- PASS: TestVerifierIdentityRejectsEitherEndpointAndCookie/tcp4 (0.00s)
+    --- PASS: TestVerifierIdentityRejectsEitherEndpointAndCookie/tcp6 (0.00s)
+=== RUN   TestVerifierCoalescedQueuedTailIsPrivate
+--- PASS: TestVerifierCoalescedQueuedTailIsPrivate (0.00s)
+=== RUN   TestVerifierDeadlineQueues
+--- PASS: TestVerifierDeadlineQueues (0.02s)
+=== RUN   TestVerifierIdentityRejectsEitherEndpointAndCookie
+=== RUN   TestVerifierIdentityRejectsEitherEndpointAndCookie/tcp4
+=== RUN   TestVerifierIdentityRejectsEitherEndpointAndCookie/tcp6
+--- PASS: TestVerifierIdentityRejectsEitherEndpointAndCookie (0.00s)
+    --- PASS: TestVerifierIdentityRejectsEitherEndpointAndCookie/tcp4 (0.00s)
+    --- PASS: TestVerifierIdentityRejectsEitherEndpointAndCookie/tcp6 (0.00s)
+=== RUN   TestVerifierCoalescedQueuedTailIsPrivate
+--- PASS: TestVerifierCoalescedQueuedTailIsPrivate (0.00s)
+=== RUN   TestVerifierDeadlineQueues
+--- PASS: TestVerifierDeadlineQueues (0.04s)
+=== RUN   TestVerifierIdentityRejectsEitherEndpointAndCookie
+=== RUN   TestVerifierIdentityRejectsEitherEndpointAndCookie/tcp4
+=== RUN   TestVerifierIdentityRejectsEitherEndpointAndCookie/tcp6
+--- PASS: TestVerifierIdentityRejectsEitherEndpointAndCookie (0.00s)
+    --- PASS: TestVerifierIdentityRejectsEitherEndpointAndCookie/tcp4 (0.00s)
+    --- PASS: TestVerifierIdentityRejectsEitherEndpointAndCookie/tcp6 (0.00s)
+=== RUN   TestVerifierCoalescedQueuedTailIsPrivate
+--- PASS: TestVerifierCoalescedQueuedTailIsPrivate (0.00s)
+=== RUN   TestVerifierDeadlineQueues
+--- PASS: TestVerifierDeadlineQueues (0.04s)
+=== RUN   TestVerifierIdentityRejectsEitherEndpointAndCookie
+=== RUN   TestVerifierIdentityRejectsEitherEndpointAndCookie/tcp4
+=== RUN   TestVerifierIdentityRejectsEitherEndpointAndCookie/tcp6
+--- PASS: TestVerifierIdentityRejectsEitherEndpointAndCookie (0.00s)
+    --- PASS: TestVerifierIdentityRejectsEitherEndpointAndCookie/tcp4 (0.00s)
+    --- PASS: TestVerifierIdentityRejectsEitherEndpointAndCookie/tcp6 (0.00s)
+=== RUN   TestVerifierCoalescedQueuedTailIsPrivate
+--- PASS: TestVerifierCoalescedQueuedTailIsPrivate (0.00s)
+=== RUN   TestVerifierDeadlineQueues
+--- PASS: TestVerifierDeadlineQueues (0.03s)
+=== RUN   TestVerifierIdentityRejectsEitherEndpointAndCookie
+=== RUN   TestVerifierIdentityRejectsEitherEndpointAndCookie/tcp4
+=== RUN   TestVerifierIdentityRejectsEitherEndpointAndCookie/tcp6
+--- PASS: TestVerifierIdentityRejectsEitherEndpointAndCookie (0.01s)
+    --- PASS: TestVerifierIdentityRejectsEitherEndpointAndCookie/tcp4 (0.00s)
+    --- PASS: TestVerifierIdentityRejectsEitherEndpointAndCookie/tcp6 (0.00s)
+=== RUN   TestVerifierCoalescedQueuedTailIsPrivate
+--- PASS: TestVerifierCoalescedQueuedTailIsPrivate (0.00s)
+goos: linux
+goarch: amd64
+pkg: github.com/aasheesh/continuum/internal/loadgen
+cpu: INTEL(R) XEON(R) PLATINUM 8573C
+BenchmarkVerifierTimers
+BenchmarkVerifierTimers/50000/buckets=false
+BenchmarkVerifierTimers/50000/buckets=false-5         	 1214378	       490.2 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifierTimers/50000/buckets=false-5         	 1157059	       468.6 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifierTimers/50000/buckets=false-5         	  875146	       628.1 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifierTimers/50000/buckets=false-5         	  896389	       610.1 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifierTimers/50000/buckets=false-5         	 1000000	       508.1 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifierTimers/50000/buckets=true
+BenchmarkVerifierTimers/50000/buckets=true-5          	11255414	        68.96 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifierTimers/50000/buckets=true-5          	 8760295	        73.36 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifierTimers/50000/buckets=true-5          	 9592982	        62.82 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifierTimers/50000/buckets=true-5          	 8558882	        68.21 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifierTimers/50000/buckets=true-5          	 9305970	        80.02 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifierTimers/100000/buckets=false
+BenchmarkVerifierTimers/100000/buckets=false-5        	 1000000	       558.8 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifierTimers/100000/buckets=false-5        	  875343	       626.8 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifierTimers/100000/buckets=false-5        	 1000000	       561.4 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifierTimers/100000/buckets=false-5        	 1000000	       642.6 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifierTimers/100000/buckets=false-5        	 1000000	       585.1 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifierTimers/100000/buckets=true
+BenchmarkVerifierTimers/100000/buckets=true-5         	 9189998	        78.78 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifierTimers/100000/buckets=true-5         	 9140721	        71.55 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifierTimers/100000/buckets=true-5         	 9297110	        72.50 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifierTimers/100000/buckets=true-5         	 9674173	        68.40 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifierTimers/100000/buckets=true-5         	 8273930	        70.38 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifierTimers/1000000/buckets=false
+BenchmarkVerifierTimers/1000000/buckets=false-5       	  552835	      1383 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifierTimers/1000000/buckets=false-5       	  491634	      1234 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifierTimers/1000000/buckets=false-5       	  377797	      1377 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifierTimers/1000000/buckets=false-5       	  439171	      1617 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifierTimers/1000000/buckets=false-5       	  483927	      1210 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifierTimers/1000000/buckets=true
+BenchmarkVerifierTimers/1000000/buckets=true-5        	 2579486	       231.3 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifierTimers/1000000/buckets=true-5        	 2315758	       261.8 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifierTimers/1000000/buckets=true-5        	 2761842	       254.8 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifierTimers/1000000/buckets=true-5        	 2908353	       186.1 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifierTimers/1000000/buckets=true-5        	 3364858	       212.5 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifierMigrationIdentity
+BenchmarkVerifierMigrationIdentity-5                  	  294733	      2212 ns/op	     352 B/op	      10 allocs/op
+BenchmarkVerifierMigrationIdentity-5                  	  330914	      2026 ns/op	     352 B/op	      10 allocs/op
+BenchmarkVerifierMigrationIdentity-5                  	  300931	      1861 ns/op	     352 B/op	      10 allocs/op
+BenchmarkVerifierMigrationIdentity-5                  	  317647	      1881 ns/op	     352 B/op	      10 allocs/op
+BenchmarkVerifierMigrationIdentity-5                  	  250830	      2533 ns/op	     352 B/op	      10 allocs/op
+BenchmarkVerifierFirstCoalescedWrite
+BenchmarkVerifierFirstCoalescedWrite-5                	 3747874	       180.9 ns/op	     288 B/op	       2 allocs/op
+BenchmarkVerifierFirstCoalescedWrite-5                	 3295191	       196.8 ns/op	     288 B/op	       2 allocs/op
+BenchmarkVerifierFirstCoalescedWrite-5                	 2063257	       273.9 ns/op	     288 B/op	       2 allocs/op
+BenchmarkVerifierFirstCoalescedWrite-5                	 1977140	       275.3 ns/op	     288 B/op	       2 allocs/op
+BenchmarkVerifierFirstCoalescedWrite-5                	 3040868	       189.0 ns/op	     288 B/op	       2 allocs/op
+PASS
+ok  	github.com/aasheesh/continuum/internal/loadgen	37.411s

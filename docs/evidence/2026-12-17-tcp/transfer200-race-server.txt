@@ -1,0 +1,5 @@
+=== RUN   TestLoopbackReactorTransfers
+    reactor_transfer_test.go:165: live=200 reactor_hops=10 markers=2000 sent=744 acked=744 received=745 clean=200 violations=0 pending=0 missed_client=0 missed_server=0 ACK_p99_bucket=30ms
+--- PASS: TestLoopbackReactorTransfers (3.83s)
+PASS
+ok  	github.com/aasheesh/continuum/internal/loadgen	4.872s

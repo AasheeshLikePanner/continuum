@@ -194,7 +194,7 @@ func (r *Reactor) sendWelcome(s *Session) bool {
 		Incarnation:     r.cfg.Incarnation,
 		Build:           r.cfg.Build,
 	}
-	payload := w.Encode()
+	payload := w.AppendTo(r.controlBuf[:0])
 	frame := protocol.AppendFrame(r.frameBuf[:0], protocol.TypeWelcome, 0, s.SessionID, 0, payload)
 	return r.sendFrame(s, frame)
 }
@@ -236,7 +236,7 @@ func (r *Reactor) generateData(s *Session, now int64) {
 			Digest:     s.State.AckDigest,
 			RecvMonoNs: ackRecv,
 			AckMonoNs:  now,
-		}.Encode()
+		}.AppendTo(r.controlBuf[:0])
 		frame = protocol.AppendFrame(frame, protocol.TypeAck, 0, s.SessionID, acked, payload)
 	}
 	frame, digest, ok := protocol.AppendDataFrame(frame, s.SessionID, s.State.NextOut, protocol.DirServerToClient, r.cfg.PayloadBytes, s.State.OutDigest)
@@ -354,7 +354,7 @@ func (r *Reactor) flushAck(s *Session) {
 		Digest:     s.State.AckDigest,
 		RecvMonoNs: recv,
 		AckMonoNs:  now,
-	}.Encode()
+	}.AppendTo(r.controlBuf[:0])
 	frame := protocol.AppendFrame(r.frameBuf[:0], protocol.TypeAck, 0, s.SessionID, acked, payload)
 	// Never wait for a future slot. The DATA frame may accompany this
 	// immediate cumulative ACK only if its own unchanged slot is due.
@@ -426,7 +426,7 @@ func (r *Reactor) maybeSendMigrated(s *Session) {
 		Incarnation:  r.cfg.Incarnation,
 		Build:        r.cfg.Build,
 	}
-	frame := protocol.AppendFrame(r.frameBuf[:0], protocol.TypeMigrated, 0, s.SessionID, 0, m.Encode())
+	frame := protocol.AppendFrame(r.frameBuf[:0], protocol.TypeMigrated, 0, s.SessionID, 0, m.AppendTo(r.controlBuf[:0]))
 	if r.sendFrame(s, frame) {
 		s.migratedPending = false
 	}
@@ -456,7 +456,7 @@ func (r *Reactor) maybeFinalize(s *Session) {
 			Frames:       frames,
 			Bytes:        frames * uint64(s.State.PayloadBytes),
 		}
-		frame := protocol.AppendFrame(r.frameBuf[:0], protocol.TypeEnd, 0, s.SessionID, 0, end.Encode())
+		frame := protocol.AppendFrame(r.frameBuf[:0], protocol.TypeEnd, 0, s.SessionID, 0, end.AppendTo(r.controlBuf[:0]))
 		s.endSent = true
 		if !r.sendFrame(s, frame) {
 			s.endSent = false

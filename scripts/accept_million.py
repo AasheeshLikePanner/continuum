@@ -65,6 +65,10 @@ def cpuset(value):
 def slots(p):
     lo,hi=p["ports"]
     return len(set(range(lo,hi+1))-cpuset(p["reserved"]))
+def server_descriptor_guard(hard, nr_open=None):
+    required=N+4096
+    if (hard!=resource.RLIM_INFINITY and hard<required) or (nr_open is not None and nr_open<required):
+        fail(f"server descriptor hard limit insufficient: need {required:,}, hard nofile={hard:,}, fs.nr_open={nr_open}")
 def host_guard(p, conns, cap, reserve, name):
     if not p["boot_id"] or not p["cgroup_v2"] or not p["user_systemd"]:
         fail(f"{name}: dedicated Linux cgroup v2 user service required")
@@ -87,8 +91,9 @@ def plan(inventory, local, remotes, server_ip, server_cpus, reactors, cap, reser
     if server_ip not in local["ips"]: fail("server listen IP is not assigned")
     if not server_cpus <= set(local["cpus"]) or len(server_cpus)<reactors:
         fail("server CPU plan does not fit available CPUs")
-    if local["nr_open"]<N+4096 or (local["nofile"][1]!=-1 and local["nofile"][1]<N+4096):
-        fail("server descriptor hard limit insufficient")
+    if local["nr_open"] is None:
+        fail("server fs.nr_open is unavailable")
+    server_descriptor_guard(local["nofile"][1],local["nr_open"])
     host_guard(local,N,cap,reserve,"server")
     if not inventory: fail("empty verifier inventory")
     hosts={}
@@ -185,6 +190,8 @@ def main():
     if not 1024<=int(port)<=65535: fail("invalid data port")
     ip=ipaddress.IPv4Address(host)
     if ip.is_loopback or ip.is_unspecified or ip.is_multicast: fail("concrete server address required")
+    # Check this before probing networking/systemd or opening remote SSH sessions.
+    server_descriptor_guard(resource.getrlimit(resource.RLIMIT_NOFILE)[1])
     inv=json.loads(pathlib.Path(a.inventory).read_text())
     if not isinstance(inv,list) or not inv or len(inv)>1000: fail("invalid inventory")
     bin_dir=pathlib.Path(a.binary_dir).resolve();out=pathlib.Path(a.out).resolve();out.mkdir(parents=True,exist_ok=True)

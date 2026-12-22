@@ -1,8 +1,21 @@
 import unittest
-from accept_million import cpuset,slots,host_guard,plan,GIB,N
+from unittest.mock import patch
+from accept_million import cpuset,slots,host_guard,main,plan,server_descriptor_guard,GIB,N
 def fake(boot,ips):
     return dict(boot_id=boot,cpus=list(range(32)),available=64*GIB,page_size=4096,tcp_pages=100,tcp_high=5000000,ct_count=50,ct_max=3000000,ports=[10000,59999],reserved="",nofile=[2000000,2000000],nr_open=2000000,file_max=3000000,file_allocated=100,cgroup_v2=True,user_systemd=True,ips=ips,sha256="abc")
 class Preflight(unittest.TestCase):
+    def test_descriptor_limits(self):
+        server_descriptor_guard(N+4096,N+4096)
+        server_descriptor_guard(-1,N+4096)
+        with self.assertRaisesRegex(ValueError,"fs.nr_open"):
+            server_descriptor_guard(-1,N+4095)
+    def test_local_fd_blocker_precedes_host_probe(self):
+        args=["accept_million.py","--inventory","not-read.json","--listen","192.0.2.1:9000",
+              "--binary-dir","not-read","--out","not-created","--server-cpus","0","--reactors","1"]
+        with patch("sys.argv",args), patch("accept_million.resource.getrlimit",return_value=(16384,16384)), patch("accept_million.probe") as probe:
+            with self.assertRaisesRegex(ValueError,"need 1,004,096, hard nofile=16,384"):
+                main()
+            probe.assert_not_called()
     def test_port_capacity(self):
         self.assertEqual(cpuset("0-2,5"),{0,1,2,5})
         p=fake("x",[]);p["ports"]=[10,20];p["reserved"]="9-12,20";self.assertEqual(slots(p),7)

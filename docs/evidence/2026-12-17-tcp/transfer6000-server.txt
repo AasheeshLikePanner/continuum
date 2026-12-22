@@ -1,0 +1,11 @@
+=== RUN   TestLoopbackReactorTransfers
+    reactor_transfer_test.go:165: live=6000 reactor_hops=10 markers=60000 sent=28864 acked=28864 received=29070 clean=6000 violations=0 pending=0 missed_client=0 missed_server=0 ACK_p99_bucket=50ms
+--- PASS: TestLoopbackReactorTransfers (6.49s)
+=== RUN   TestLoopbackReactorTransfers
+    reactor_transfer_test.go:165: live=6000 reactor_hops=10 markers=60000 sent=32836 acked=32836 received=33058 clean=6000 violations=0 pending=0 missed_client=0 missed_server=0 ACK_p99_bucket=90ms
+--- PASS: TestLoopbackReactorTransfers (7.24s)
+=== RUN   TestLoopbackReactorTransfers
+    reactor_transfer_test.go:165: live=6000 reactor_hops=10 markers=60000 sent=31349 acked=31349 received=31916 clean=6000 violations=0 pending=0 missed_client=0 missed_server=0 ACK_p99_bucket=15ms
+--- PASS: TestLoopbackReactorTransfers (7.04s)
+PASS
+ok  	github.com/aasheesh/continuum/internal/loadgen	20.919s

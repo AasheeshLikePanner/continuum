@@ -159,7 +159,11 @@ type Welcome struct {
 }
 
 func (w Welcome) Encode() []byte {
-	b := make([]byte, 0, 40+len(w.Build))
+	return w.AppendTo(make([]byte, 0, 42+len(w.Build)))
+}
+
+// AppendTo appends the Welcome payload without retaining the caller's buffer.
+func (w Welcome) AppendTo(b []byte) []byte {
 	b = binary.LittleEndian.AppendUint16(b, w.ProtocolVersion)
 	b = binary.LittleEndian.AppendUint16(b, w.SnapshotVersion)
 	b = binary.LittleEndian.AppendUint64(b, w.SessionID)
@@ -206,7 +210,11 @@ type Migrated struct {
 }
 
 func (m Migrated) Encode() []byte {
-	b := make([]byte, 0, 22+len(m.Build))
+	return m.AppendTo(make([]byte, 0, 18+len(m.Build)))
+}
+
+// AppendTo appends the Migrated payload without retaining the caller's buffer.
+func (m Migrated) AppendTo(b []byte) []byte {
 	b = binary.LittleEndian.AppendUint64(b, m.ServerCookie)
 	b = binary.LittleEndian.AppendUint32(b, m.PID)
 	b = binary.LittleEndian.AppendUint32(b, m.Incarnation)
@@ -246,12 +254,19 @@ type AckPayload struct {
 }
 
 func (a AckPayload) Encode() []byte {
-	b := make([]byte, 32)
+	return a.AppendTo(make([]byte, 0, 32))
+}
+
+// AppendTo appends the AckPayload payload without retaining the caller's buffer.
+func (a AckPayload) AppendTo(dst []byte) []byte {
+	start := len(dst)
+	dst = append(dst, make([]byte, 32)...)
+	b := dst[start:]
 	binary.LittleEndian.PutUint64(b[0:8], a.Sequence)
 	binary.LittleEndian.PutUint64(b[8:16], a.Digest)
 	binary.LittleEndian.PutUint64(b[16:24], uint64(a.RecvMonoNs))
 	binary.LittleEndian.PutUint64(b[24:32], uint64(a.AckMonoNs))
-	return b
+	return dst
 }
 
 func DecodeAck(b []byte) (AckPayload, error) {
@@ -275,12 +290,19 @@ type EndPayload struct {
 }
 
 func (e EndPayload) Encode() []byte {
-	b := make([]byte, 32)
+	return e.AppendTo(make([]byte, 0, 32))
+}
+
+// AppendTo appends the EndPayload payload without retaining the caller's buffer.
+func (e EndPayload) AppendTo(dst []byte) []byte {
+	start := len(dst)
+	dst = append(dst, make([]byte, 32)...)
+	b := dst[start:]
 	binary.LittleEndian.PutUint64(b[0:8], e.NextSequence)
 	binary.LittleEndian.PutUint64(b[8:16], e.Digest)
 	binary.LittleEndian.PutUint64(b[16:24], e.Frames)
 	binary.LittleEndian.PutUint64(b[24:32], e.Bytes)
-	return b
+	return dst
 }
 
 func DecodeEnd(b []byte) (EndPayload, error) {

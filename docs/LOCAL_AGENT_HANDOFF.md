@@ -11,7 +11,7 @@
   2,000 randomized equivalence cases). Epoll verifier send and received-DATA
   validation now use one pass. Component microbenchmarks, 128-byte DATA,
   0 allocs/op: encode median 503 -> 396 ns/op; payload check+digest median
-  494 -> 250 ns/op (2-vCPU sandbox; component cost only). Evidence in
+  454.5 -> 250.8 ns/op (2-vCPU sandbox; component cost only). Evidence in
   `docs/evidence/2026-12-31-verifier-fastpath/`.
 - `scripts/accept_million.py` now enables the feature set from the 250K
   all-gate steady-state run, including CONTINUUM_COMBINE_DUE_DATA,
@@ -28,7 +28,9 @@
 - This sandbox is gVisor with 2 vCPUs and 4 GiB RAM; SO_COOKIE/SO_MEMINFO
   return ENOPROTOOPT and migration peer credentials are rejected. It cannot run
   50K, 250K, 500K or canonical 1M. Next controlled run still needs a dedicated
-  Linux server and separate verifier host(s); gates are unchanged.
+  Linux server and separate verifier host(s); gates are unchanged. See
+  [million-runbook.md](million-runbook.md) for the exact provisioning and run
+  checklist.
 
 ### Work consolidated
 

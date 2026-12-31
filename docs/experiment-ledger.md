@@ -363,7 +363,7 @@ queue-regime cost plus lost coalescing when a shard falls behind.
   equivalence and corruption cases) and used them in the epoll verifier send
   and received-DATA validation paths. Microbenchmarks (2-vCPU sandbox,
   128-byte DATA, 0 allocs/op, five repeats): DATA encode median
-  503 -> 396 ns/op; payload check+digest median 494 -> 250 ns/op. Component
+  503 -> 396 ns/op; payload check+digest median 454.5 -> 250.8 ns/op. Component
   cost only, not whole-system throughput. Evidence:
   `docs/evidence/2026-12-31-verifier-fastpath/`.
 - `scripts/accept_million.py`: the canonical runner environment now enables

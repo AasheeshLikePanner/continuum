@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"hash/crc32"
 	"io"
+	"slices"
 )
 
 const (
@@ -252,6 +253,66 @@ func EncodeHello(clientID [16]byte, build string) []byte {
 	b = append(b, clientID[:]...)
 	b = binary.LittleEndian.AppendUint16(b, uint16(len(build)))
 	return append(b, build...)
+}
+
+// AppendDataFrame fills the documented deterministic DATA payload, rolling
+// digest and CRC32C in one pass, matching FillPayload + EncodeFrame +
+// DigestStep byte for byte. Invalid sizes leave dst and digest unchanged.
+// This is the verifier's own independent implementation; it deliberately
+// does not import the server protocol package.
+func AppendDataFrame(dst []byte, sessionID, seq uint64, dir uint8, n int, d uint64) ([]byte, uint64, bool) {
+	if n < 0 || n > MaxPayload {
+		return dst, d, false
+	}
+	offset := len(dst)
+	dst = slices.Grow(dst, HeaderSize+n)
+	dst = dst[:offset+HeaderSize+n]
+	h := dst[offset : offset+HeaderSize]
+	p := dst[offset+HeaderSize:]
+	d = (d ^ seq) * fnvPrime
+	x := sessionID ^ (uint64(dir) << 56) ^ (seq * 0x9e3779b97f4a7c15)
+	for i := range p {
+		x += 0x9e3779b97f4a7c15
+		z := x
+		z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9
+		z = (z ^ (z >> 27)) * 0x94d049bb133111eb
+		z ^= z >> 31
+		c := byte(z >> 24)
+		p[i] = c
+		d = (d ^ uint64(c)) * fnvPrime
+	}
+	binary.LittleEndian.PutUint16(h[0:2], Magic)
+	h[2] = Version
+	h[3] = TypeData
+	h[4] = 0
+	h[5] = 0
+	binary.LittleEndian.PutUint16(h[6:8], uint16(n))
+	binary.LittleEndian.PutUint32(h[8:12], crc32.Checksum(p, crcTable))
+	binary.LittleEndian.PutUint64(h[12:20], sessionID)
+	binary.LittleEndian.PutUint64(h[20:28], seq)
+	return dst, d, true
+}
+
+// CheckPayloadAndDigest validates every payload byte against the deterministic
+// pattern and folds it into the rolling digest in one pass. On mismatch it
+// returns the unchanged digest. It is equivalent to CheckPayload followed by
+// DigestStep, without traversing the payload twice.
+func CheckPayloadAndDigest(d uint64, payload []byte, sessionID uint64, dir uint8, seq uint64) (uint64, bool) {
+	original := d
+	d = (d ^ seq) * fnvPrime
+	x := sessionID ^ (uint64(dir) << 56) ^ (seq * 0x9e3779b97f4a7c15)
+	for _, c := range payload {
+		x += 0x9e3779b97f4a7c15
+		z := x
+		z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9
+		z = (z ^ (z >> 27)) * 0x94d049bb133111eb
+		z ^= z >> 31
+		if c != byte(z>>24) {
+			return original, false
+		}
+		d = (d ^ uint64(c)) * fnvPrime
+	}
+	return d, true
 }
 
 // FillPayload matches the server's documented deterministic generator.

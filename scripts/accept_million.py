@@ -135,6 +135,27 @@ def current_resources():
     tcp=next(s.split() for s in pathlib.Path("/proc/net/sockstat").read_text().splitlines() if s.startswith("TCP:"))
     f=pathlib.Path("/proc/sys/net/netfilter/nf_conntrack_count")
     return mem,int(tcp[tcp.index("mem")+1]),int(f.read_text()) if f.exists() else None
+# Feature flags verified together on the 250K all-gate steady-state run and in
+# the independent protocol/smoke workflows. COMBINE_DUE_DATA is essential: it
+# lets the server merge a deferred ACK with its own due DATA in one TCP write.
+FEATURE_ENV = {
+    "CONTINUUM_DEDICATED_TEST_HOST": "1",
+    "CONTINUUM_SNAPSHOT_ARENA": "1",
+    "CONTINUUM_COMBINE_DUE_DATA": "1",
+    "CONTINUUM_PIPELINE_PREPARE": "1",
+    "CONTINUUM_INDEXED_SESSIONS": "1",
+    "CONTINUUM_SHORT_READ": "1",
+    "CONTINUUM_DYNAMIC_OUT": "1",
+    "CONTINUUM_BUCKET_TIMERS": "1",
+    "CONTINUUM_VERIFIER_BUCKETS": "1",
+    "CONTINUUM_BATCH_COUNTERS": "1",
+    "CONTINUUM_REACTOR_THREAD": "locked",
+}
+def feature_env(reactors):
+    env=dict(FEATURE_ENV)
+    env["CONTINUUM_MIGRATION_WORKERS"]=str(min(8,reactors))
+    env["CONTINUUM_MIGRATION_BATCH"]="253"
+    return env
 ENTRY=r'''set -eu
 cg=$(awk -F: '$1=="0"{print $3}' /proc/self/cgroup)
 test -n "$cg"
@@ -149,7 +170,7 @@ def run(args, local, cap, reserve, bin_dir, out):
            "-reactors",str(args.reactors),"-server-procs",str(args.reactors),"-server-cpus",args.server_cpus,"-connect-rate","4000",
            "-defer-traffic","-loadgen-epoll","-remote-loadgens",str(pathlib.Path(args.inventory).resolve()),"-listen",args.listen,
            "-admin","127.0.0.1:9601","-loadgen-admin","127.0.0.1:9701","-server-bin",str(bin_dir/"continuum"),"-loadgen-bin",str(bin_dir/"loadgen"),"-out",str(out),"-tag","million"]
-    env={"CONTINUUM_DEDICATED_TEST_HOST":"1","CONTINUUM_SHORT_READ":"1","CONTINUUM_DYNAMIC_OUT":"1","CONTINUUM_BUCKET_TIMERS":"1","CONTINUUM_VERIFIER_BUCKETS":"1","CONTINUUM_BATCH_COUNTERS":"1","CONTINUUM_MIGRATION_WORKERS":str(min(8,args.reactors)),"CONTINUUM_MIGRATION_BATCH":"253"}
+    env=feature_env(args.reactors)
     if os.environ.get("SSH_AUTH_SOCK"): env["SSH_AUTH_SOCK"]=os.environ["SSH_AUTH_SOCK"]
     cmd=["systemd-run","--user","--wait","--pipe","--collect","--unit="+unit,"--property=MemoryMax="+str(cap),"--property=MemorySwapMax=0","--property=MemoryAccounting=yes","--property=LimitNOFILE=1004096","--property=RuntimeMaxSec=1200","--property=KillMode=control-group","--property=TimeoutStopSec=5"]
     cmd += ["--setenv="+k+"="+v for k,v in env.items()]

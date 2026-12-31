@@ -143,7 +143,7 @@ jobs:
             if (( ct+100000+4096>=ctmax )); then echo "insufficient conntrack headroom"; exit 1; fi
           fi
           set +e
-          CONTINUUM_INDEXED_SESSIONS="$indexed" CONTINUUM_REACTOR_THREAD=unbound CONTINUUM_VERIFIER_BUCKETS=1 CONTINUUM_BUCKET_TIMERS=1 CONTINUUM_BATCH_COUNTERS=1 CONTINUUM_SHORT_READ=1 CONTINUUM_DYNAMIC_OUT=1 timeout --kill-after=5s 180s "$bin/bench" \
+          CONTINUUM_COMBINE_DUE_DATA=1 CONTINUUM_INDEXED_SESSIONS="$indexed" CONTINUUM_REACTOR_THREAD=unbound CONTINUUM_VERIFIER_BUCKETS=1 CONTINUUM_BUCKET_TIMERS=1 CONTINUUM_BATCH_COUNTERS=1 CONTINUUM_SHORT_READ=1 CONTINUUM_DYNAMIC_OUT=1 timeout --kill-after=5s 180s "$bin/bench" \
             -window-progress -conns 100000 -rate 1 -payload 128 -duration 45s -warmup 10s \
             -upgrades 0 -connect-rate 4000 -reactors 2 -loadgen-shards 2 \
             -loadgen-epoll -defer-traffic -server-procs 2 -loadgen-procs 1 \

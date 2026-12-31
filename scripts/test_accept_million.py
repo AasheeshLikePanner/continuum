@@ -1,6 +1,6 @@
 import unittest
 from unittest.mock import patch
-from accept_million import cpuset,slots,host_guard,main,plan,server_descriptor_guard,GIB,N
+from accept_million import FEATURE_ENV,cpuset,feature_env,slots,host_guard,main,plan,server_descriptor_guard,GIB,N
 def fake(boot,ips):
     return dict(boot_id=boot,cpus=list(range(32)),available=64*GIB,page_size=4096,tcp_pages=100,tcp_high=5000000,ct_count=50,ct_max=3000000,ports=[10000,59999],reserved="",nofile=[2000000,2000000],nr_open=2000000,file_max=3000000,file_allocated=100,cgroup_v2=True,user_systemd=True,ips=ips,sha256="abc")
 class Preflight(unittest.TestCase):
@@ -16,6 +16,21 @@ class Preflight(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,"need 1,004,096, hard nofile=16,384"):
                 main()
             probe.assert_not_called()
+    def test_canonical_runner_enables_verified_features(self):
+        env=feature_env(24)
+        for key in ("CONTINUUM_DEDICATED_TEST_HOST","CONTINUUM_SNAPSHOT_ARENA","CONTINUUM_COMBINE_DUE_DATA",
+                    "CONTINUUM_PIPELINE_PREPARE","CONTINUUM_INDEXED_SESSIONS","CONTINUUM_SHORT_READ",
+                    "CONTINUUM_DYNAMIC_OUT","CONTINUUM_BUCKET_TIMERS","CONTINUUM_VERIFIER_BUCKETS",
+                    "CONTINUUM_BATCH_COUNTERS"):
+            self.assertEqual(env[key],"1",key)
+        self.assertEqual(env["CONTINUUM_REACTOR_THREAD"],"locked")
+        self.assertEqual(env["CONTINUUM_MIGRATION_WORKERS"],"8")
+        self.assertEqual(env["CONTINUUM_MIGRATION_BATCH"],"253")
+        self.assertEqual(feature_env(2)["CONTINUUM_MIGRATION_WORKERS"],"2")
+        # Callers get a private copy; the shared feature set is immutable here.
+        env["CONTINUUM_COMBINE_DUE_DATA"]="0"
+        self.assertEqual(FEATURE_ENV["CONTINUUM_COMBINE_DUE_DATA"],"1")
+        self.assertEqual(feature_env(24)["CONTINUUM_COMBINE_DUE_DATA"],"1")
     def test_port_capacity(self):
         self.assertEqual(cpuset("0-2,5"),{0,1,2,5})
         p=fake("x",[]);p["ports"]=[10,20];p["reserved"]="9-12,20";self.assertEqual(slots(p),7)

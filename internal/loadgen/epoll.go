@@ -501,11 +501,16 @@ func (e *epClient) generate(now int64) {
 		c.m.MissedSchedules.Add(missed)
 		c.m.ScheduleLag.Observe(now - e.next)
 		l := e.owner
-		p := l.payload[:c.payload]
-		cp.FillPayload(p, c.session, cp.DirClientToServer, c.nextSend)
-		frame := cp.EncodeFrame(l.frame[:0], cp.TypeData, c.session, c.nextSend, p)
+		// Fuse deterministic payload generation, rolling digest and CRC32C
+		// into one pass, matching the server's DATA fast path.
+		frame, digest, ok := cp.AppendDataFrame(l.frame[:0], c.session, c.nextSend, cp.DirClientToServer, c.payload, c.sentDigest)
+		if !ok {
+			c.m.WriteErrors.Add(1)
+			c.fail(errors.New("epoll verifier: invalid DATA payload size"))
+			return
+		}
 		l.frame = frame[:0]
-		c.sentDigest = cp.DigestStep(c.sentDigest, c.nextSend, p)
+		c.sentDigest = digest
 		c.inflight = append(c.inflight, ackRecord{seq: c.nextSend, digest: c.sentDigest, intended: e.next})
 		e.dataStarted = monoNow()
 		l.pendingData++

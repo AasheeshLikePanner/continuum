@@ -988,12 +988,15 @@ func (c *client) handleFrame(h cp.Header, payload []byte, readAt int64) bool {
 			c.fail(fmt.Errorf("data size %d want %d", len(payload), c.payload))
 			return false
 		}
-		if !cp.CheckPayload(payload, c.session, cp.DirServerToClient, h.Sequence) {
+		// Validate the pattern and fold the digest in one pass. A mismatch
+		// leaves the digest unchanged, matching CheckPayload + DigestStep.
+		digest, ok := cp.CheckPayloadAndDigest(c.serverDigest, payload, c.session, cp.DirServerToClient, h.Sequence)
+		if !ok {
 			c.m.ServerPattern.Add(1)
 			c.fail(cp.ErrPayload)
 			return false
 		}
-		c.serverDigest = cp.DigestStep(c.serverDigest, h.Sequence, payload)
+		c.serverDigest = digest
 		c.expectedServer++
 		c.recordWindowReceive(readAt)
 		if c.lastServerDataAt > 0 {

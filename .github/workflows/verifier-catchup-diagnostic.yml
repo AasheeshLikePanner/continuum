@@ -15,6 +15,8 @@ jobs:
         repeat: [1, 2]
     env:
       CONTINUUM_VERIFIER_LATE_COALESCE: ${{ matrix.catchup }}
+      CONTINUUM_COMBINE_DUE_DATA: '1'
+      CONTINUUM_REACTOR_THREAD: 'locked'
       CONTINUUM_SHORT_READ: '1'
       CONTINUUM_DYNAMIC_OUT: '1'
       CONTINUUM_BUCKET_TIMERS: '1'

@@ -1,0 +1,6 @@
+[
+  {"catchup":0,"repeat":2,"all_pass":true,"upgrades":10,"rate":99982,"min_ret":99.92,"ack_p99_ms":40,"violations":0,"clean":50000,"established":50000,"failed_gates":[]},
+  {"catchup":0,"repeat":1,"all_pass":false,"upgrades":10,"rate":99970,"min_ret":100.02,"ack_p99_ms":400,"violations":0,"clean":50000,"established":50000,"failed_gates":["ACK p99"]},
+  {"catchup":1,"repeat":2,"all_pass":false,"upgrades":10,"rate":100006,"min_ret":99.92,"ack_p99_ms":200,"violations":0,"clean":50000,"established":50000,"failed_gates":["ACK p99"]},
+  {"catchup":1,"repeat":1,"all_pass":false,"upgrades":10,"rate":100067,"min_ret":97.35,"ack_p99_ms":1500,"violations":0,"clean":50000,"established":50000,"failed_gates":["ACK p99"]}
+]

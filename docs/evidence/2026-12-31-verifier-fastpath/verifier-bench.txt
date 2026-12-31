@@ -1,0 +1,24 @@
+pkg: github.com/aasheesh/continuum/internal/clientproto
+cpu: AMD EPYC 7402 24-Core Processor                
+BenchmarkVerifierDataFrame128/separate-2         	 1000000	       511.0 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifierDataFrame128/separate-2         	 1373889	       503.1 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifierDataFrame128/separate-2         	 1318821	       457.5 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifierDataFrame128/separate-2         	 1000000	       580.8 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifierDataFrame128/separate-2         	 1352061	       429.3 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifierDataFrame128/fused-2            	 1539544	       398.3 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifierDataFrame128/fused-2            	 1567842	       362.4 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifierDataFrame128/fused-2            	 1583526	       396.0 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifierDataFrame128/fused-2            	 1432873	       467.6 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifierDataFrame128/fused-2            	 1378720	       367.5 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifierCheckPayload128/separate-2      	 1401726	       454.5 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifierCheckPayload128/separate-2      	 1436379	       419.9 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifierCheckPayload128/separate-2      	 1342533	       453.4 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifierCheckPayload128/separate-2      	 1000000	       507.6 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifierCheckPayload128/separate-2      	 1308129	       494.2 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifierCheckPayload128/fused-2         	 2558281	       240.8 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifierCheckPayload128/fused-2         	 2582158	       250.8 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifierCheckPayload128/fused-2         	 2383252	       244.2 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifierCheckPayload128/fused-2         	 2590686	       264.7 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifierCheckPayload128/fused-2         	 2118610	       256.3 ns/op	       0 B/op	       0 allocs/op
+PASS
+ok  	github.com/aasheesh/continuum/internal/clientproto	18.411s

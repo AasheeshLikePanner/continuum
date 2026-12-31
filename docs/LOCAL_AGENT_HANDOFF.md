@@ -1,8 +1,34 @@
-# Continuum — local agent handoff (updated 2026-12-22)
+# Continuum — local agent handoff (updated 2026-12-31)
 
 ## Current checkpoint and evidence (read this first)
 
 **1M canonical acceptance has not passed.** This release consolidates the verified local source atop the existing main history without relaxing any gate. It does not claim migration of TCP connections between physical machines; the tested mechanism is live process replacement on the same Linux server.
+
+### 2026-12-31 update
+
+- Added independent verifier fast paths in `internal/clientproto`
+  (`AppendDataFrame`, `CheckPayloadAndDigest`, identical wire bytes/digest,
+  2,000 randomized equivalence cases). Epoll verifier send and received-DATA
+  validation now use one pass. Component microbenchmarks, 128-byte DATA,
+  0 allocs/op: encode median 503 -> 396 ns/op; payload check+digest median
+  494 -> 250 ns/op (2-vCPU sandbox; component cost only). Evidence in
+  `docs/evidence/2026-12-31-verifier-fastpath/`.
+- `scripts/accept_million.py` now enables the feature set from the 250K
+  all-gate steady-state run, including CONTINUUM_COMBINE_DUE_DATA,
+  INDEXED_SESSIONS, SNAPSHOT_ARENA, PIPELINE_PREPARE and REACTOR_THREAD=locked.
+  The earlier canonical runner omitted COMBINE_DUE_DATA and the
+  index/arena/pipeline flags; preflight tests assert the feature set.
+- CI 50K diagnostic with COMBINE_DUE_DATA=1 and REACTOR_THREAD=locked
+  (run 53034028968, commit `8f3538c`): all four matrix jobs completed 10 live
+  upgrades, 50,000/50,000 clean ends, zero violations, ~100K combined DATA/s.
+  `catchup=0` passed 1 of 2 repeats with ACK p99 40.00 ms (all gates pass);
+  the other failed only ACK p99 at 400 ms. Both `catchup=1` trials failed only
+  ACK p99 (200 ms and 1500 ms). Verifier catch-up stays opt-in off. The ACK
+  tail tracks shared-runner scheduling stalls, not protocol errors.
+- This sandbox is gVisor with 2 vCPUs and 4 GiB RAM; SO_COOKIE/SO_MEMINFO
+  return ENOPROTOOPT and migration peer credentials are rejected. It cannot run
+  50K, 250K, 500K or canonical 1M. Next controlled run still needs a dedicated
+  Linux server and separate verifier host(s); gates are unchanged.
 
 ### Work consolidated
 

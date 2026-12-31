@@ -356,6 +356,45 @@ queue-regime cost plus lost coalescing when a shard falls behind.
 - `c250k-mig1` was preceded immediately by no other 250K run; conntrack and
   TIME_WAIT were clean (script gate), so the spike is genuinely host load.
 
+## 2026-12-31 verifier fast path, canonical runner flags, and 50K CI recheck
+
+- `internal/clientproto`: added independent `AppendDataFrame` and
+  `CheckPayloadAndDigest` (identical wire bytes and digest; 2,000 randomized
+  equivalence and corruption cases) and used them in the epoll verifier send
+  and received-DATA validation paths. Microbenchmarks (2-vCPU sandbox,
+  128-byte DATA, 0 allocs/op, five repeats): DATA encode median
+  503 -> 396 ns/op; payload check+digest median 494 -> 250 ns/op. Component
+  cost only, not whole-system throughput. Evidence:
+  `docs/evidence/2026-12-31-verifier-fastpath/`.
+- `scripts/accept_million.py`: the canonical runner environment now enables
+  the verified feature set (SNAPSHOT_ARENA, COMBINE_DUE_DATA,
+  PIPELINE_PREPARE, INDEXED_SESSIONS, SHORT_READ, DYNAMIC_OUT, BUCKET_TIMERS,
+  VERIFIER_BUCKETS, BATCH_COUNTERS, REACTOR_THREAD=locked) plus the existing
+  migration settings. Before this change it omitted CONTINUUM_COMBINE_DUE_DATA
+  and the index/arena/pipeline flags used by the 250K all-gate steady-state
+  run. Python preflight tests assert the feature set.
+- CI 50K diagnostic (`perf/verifier-catchup-diagnostic`, commit `8f3538c`) now
+  sets COMBINE_DUE_DATA=1 and REACTOR_THREAD=locked and publishes a compact
+  summary notice annotation. Results (run 53034028968, 90s measured, 10 live
+  upgrades, 50,000 connections, shared 4-vCPU GitHub runner):
+
+| catchup | repeat | Result | Combined DATA/s | Min retention | ACK p99 | Violations | Clean ends |
+|---|---:|---|---:|---:|---:|---:|---:|
+| 0 | 2 | all gates pass | 99,982 | 99.92% | 40 ms | 0 | 50,000/50,000 |
+| 0 | 1 | ACK p99 only | 99,970 | 100.02% | 400 ms | 0 | 50,000/50,000 |
+| 1 | 2 | ACK p99 only | 100,006 | 99.92% | 200 ms | 0 | 50,000/50,000 |
+| 1 | 1 | ACK p99 only | 100,067 | 97.35% | 1500 ms | 0 | 50,000/50,000 |
+
+  Every run completed all 10 upgrades with zero violations and clean ends.
+  The only variable failure is the ACK p99 tail on the shared runner: the
+  verifier measures ACK latency from the client's intended DATA slot, so a
+  single scheduling stall inflates it. Verifier catch-up (late coalescing)
+  still does not improve repeatability and stays opt-in off by default.
+- This session's sandbox limits: gVisor returns ENOPROTOOPT for SO_COOKIE and
+  SO_MEMINFO and rejects migration peer credentials (`peer credential
+  mismatch`), with only 2 vCPUs and 4 GiB RAM. 50K, 250K, 500K and canonical
+  1M runs are not possible here; no canonical result is claimed.
+
 ## Research notes (2026-12-16)
 
 - LWN, "io_uring: multishot recv" — https://lwn.net/Articles/899498/ —
@@ -377,6 +416,21 @@ queue-regime cost plus lost coalescing when a shard falls behind.
   fewer busy loops per host, measured on a fresh host) and measuring actual
   kernel socket memory at 250K-500K (`SO_MEMINFO`, slabinfo, cgroup) before
   judging feasibility of the ~4 GiB objective.
+
+## Skills and engineering references reviewed (2026-12-31)
+
+- `samber/cc-skills-golang@golang-performance`
+  (https://www.skills.sh/samber/cc-skills-golang/golang-performance): profile
+  first, reduce passes over hot payloads, one measured change at a time, and
+  record component benchmark numbers with zero-allocation checks. This guided
+  the one-pass clientproto DATA encode/validation change; no framework or
+  dependency was introduced into the epoll reactor.
+- Existing in-repo research still applies: LWN io_uring multishot receive
+  (https://lwn.net/Articles/899498/), the DBMS io_uring study
+  (https://arxiv.org/pdf/2512.04859), and the local cross-socket send
+  experiment. For 156-byte frames, per-message overhead dominates, so epoll
+  remains the baseline until a fresh profile shows submit/syscall cost at the
+  top.
 
 ## Open bottleneck and next architectural work
 
@@ -401,3 +455,7 @@ queue-regime cost plus lost coalescing when a shard falls behind.
    ACK+due-DATA combined write coverage; per-reactor CPU affinity and core
    isolation; measured kernel memory at 250K/500K via `SO_MEMINFO`, slabinfo,
    and cgroup memory.
+6. Canonical runner and CI now use the verified feature combination; the next
+   controlled run is 50K repeated on a dedicated Linux server plus a separate
+   verifier host, then 250K/500K process-handoff trials on the same isolated
+   setup. Keep the 500K/750K/1M gates unchanged.

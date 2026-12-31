@@ -68,6 +68,20 @@ jobs:
           (( ${#cpus[@]} >= 4 )) || { echo 'FAIL: four CPUs required'; exit 1; }
           for f in /proc/net/sockstat /proc/net/netstat /proc/meminfo /proc/stat; do cat "$f" > "$out/before-${f##*/}"; done
           timeout --kill-after=5s 190s "$bin/bench" -window-progress -conns "$target"             -rate 1 -payload 128 -duration 90s -warmup 8s -defer-traffic             -upgrades 10 -connect-rate 4000 -reactors 2 -loadgen-shards 2 -loadgen-epoll             -server-procs 2 -loadgen-procs 1 -server-cpus "${cpus[0]},${cpus[1]}"             -loadgen-cpus "${cpus[2]},${cpus[3]}"             -listen 127.0.0.1:9200 -admin 127.0.0.1:9201 -loadgen-admin 127.0.0.1:9301             -server-bin "$bin/continuum" -loadgen-bin "$bin/loadgen" -out "$out" -tag tcp50k             2>&1 | tee "$out/console.log"
+      - name: Publish compact diagnostic summary
+        if: always()
+        shell: bash
+        run: |
+          out="$RUNNER_TEMP/continuum-results"
+          report="$out/tcp50k-report.json"
+          if [[ ! -f "$report" ]]; then
+            tail=$(tail -c 300 "$out/console.log" 2>/dev/null | tr '\n' ' ')
+            echo "::notice title=tcp50k-summary (catchup=${{ matrix.catchup }} repeat=${{ matrix.repeat }})::no report; console tail: $tail"
+            exit 0
+          fi
+          line=$(jq -c '{all_pass:.summary.all_pass,upgrades:.summary.upgrades_completed,rate:(.summary.steady_combined_msgs_per_s|floor),min_ret:.summary.min_retention_pct,rss_mib:((.summary.max_server_rss_bytes/1048576*10|floor)/10),ack_p99_ms:((.final_loadgen.ack_latency.p99_ns/1000000*10|floor)/10),ack_count:.final_loadgen.ack_latency.count,violations:.final_loadgen.violations,clean:.final_loadgen.clean_ends,established:.final_loadgen.established,failed_gates:[.summary.gates[]|select(.pass|not)|"\(.name)=\(.observed)/\(.target)"],errors:(.final_loadgen.errors[0:2]//[])}' "$report")
+          echo "SUMMARY $line"
+          echo "::notice title=tcp50k-summary (catchup=${{ matrix.catchup }} repeat=${{ matrix.repeat }})::${line:0:2000}"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

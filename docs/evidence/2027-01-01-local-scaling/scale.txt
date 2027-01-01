@@ -1,0 +1,31 @@
+2027-01-01: local gVisor scaling curve (not 1M acceptance)
+
+Host: gVisor sandbox, 2 vCPUs, 4 GiB RAM, soft nofile raised to 1,048,576
+inside the run shell, Linux 4.19.0-gvisor. Non-epoll goroutine load generator
+(the epoll verifier cannot adopt sockets on gVisor because SO_COOKIE is
+unsupported; migrations fail because peer credentials are rejected).
+Workload: 128-byte DATA, 1 Hz each direction, 15 s measured window,
+3 s warmup, 0 upgrades, connect-rate offered 5000/s, one reactor.
+Feature env same as scripts/accept_million.py (COMBINE_DUE_DATA,
+INDEXED_SESSIONS, SNAPSHOT_ARENA, PIPELINE_PREPARE, REACTOR_THREAD=locked,
+SHORT_READ, DYNAMIC_OUT, BUCKET_TIMERS, VERIFIER_BUCKETS, BATCH_COUNTERS).
+
+conns | GOMAXPROCS server/loadgen | setup to window start | measured | total | result
+---   |---                         |---                    |---       |---    |---
+1000  | 1/1                        | 4.4 s                 | 15.1 s   | 19.9 s | all gates pass; ACK p99 15 ms; RSS 37.7 MiB
+2000  | 1/1                        | 4.4 s                 | 15.7 s   | 21.5 s | fails ACK p99 (750 ms), ACK rate 1925/s, server rate 1929/s
+2000  | 2/2                        | 4.4 s                 | 15.1 s   | 20.1 s | all gates pass; ACK p99 30 ms; RSS 42.8 MiB
+5000  | 2/2                        | 6.7 s                 | 15.3 s   | 23.7 s | fails ACK p99 only (3000 ms); 0 violations; 5000/5000 clean ends; RSS 44.9 MiB
+10000 | 2/2                        | 10.1 s                | 20.7 s   | 38.4 s | fails in-window delivery, client sent/ACK rate, server rate, ACK p99 (10 s); 0 violations; 10000/10000 clean ends; RSS 46.5 MiB
+50000 | 2/2                        | established in ~35 s   | not armed | 54.9 s | 50000 established, 0 violations; loadgen admin did not answer /measure-window within 15 s; no report
+
+Notes:
+- At 10,000 connections the non-epoll goroutine loadgen on 1 or 2 vCPUs could
+  not keep the 1 Hz schedule: missed_schedules=7760, window min acked=3.
+- At 50,000 connections the non-epoll loadgen was too busy to serve its own
+  admin HTTP endpoint (measure-window POST timed out), so no window ran.
+- All runs reported 0 protocol violations and exact clean END counts where a
+  report was produced. This is a sandbox capacity curve only. It does not
+  demonstrate the 1 Hz latency gates at scale, upgrades, epoll verification,
+  or 1M. Canonical 1M still needs the dedicated hosts in
+  docs/million-runbook.md.

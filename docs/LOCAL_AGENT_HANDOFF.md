@@ -32,6 +32,18 @@
   three failed only ACK p99 plus in-window delivery/rate gates caused by
   shared-runner stalls (ACK p99 3000 ms bucket). No protocol errors and
   50,000/50,000 clean ends in every job.
+- Local gVisor scaling curve with the non-epoll loadgen (128 B DATA, 1 Hz,
+  15 s window, 0 upgrades): 1,000 and 2,000 connections pass all gates with
+  server/loadgen GOMAXPROCS 2 (ACK p99 15 ms and 30 ms; total run 20 s).
+  5,000 fails only ACK p99 (3000 ms) with 0 violations and 5000/5000 clean
+  ends. 10,000 fails delivery/rate gates with missed_schedules=7760 and ACK
+  p99 10 s. 50,000 establishes in about 35 s with 0 violations, but the
+  goroutine loadgen cannot answer its own measure-window request, so no
+  window runs. Evidence: `docs/evidence/2027-01-01-local-scaling/scale.txt`.
+- CI run 53120479826 on `39aac61` (docs push): 3 of 4 50K jobs passed all
+  gates; the remaining `catchup=0` repeat 1 failed only ACK p99 (125 ms) with
+  0 violations, 50,000/50,000 clean ends, 99,782 combined DATA/s. Compact
+  result: `docs/evidence/2027-01-01-local-scaling/ci-50k-39aac61.json`.
 
 ### 2026-12-31 update
 

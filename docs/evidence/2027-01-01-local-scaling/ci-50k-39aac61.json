@@ -1,0 +1,11 @@
+{
+  "workflow_run": "53120479826",
+  "commit": "39aac61",
+  "note": "50K diagnostic on shared 4-vCPU GitHub runner, 90s measured, 10 live upgrades, not 1M acceptance; docs push triggered the run",
+  "jobs": [
+    {"catchup": 0, "repeat": 1, "all_pass": false, "upgrades": 10, "rate": 99782, "min_retention_pct": 100.15, "server_rss_mib": 39.7, "ack_p99_ms": 125, "violations": 0, "clean_ends": 50000, "established": 50000, "failed_gates": ["ACK p99=125.00ms/< 100ms"]},
+    {"catchup": 0, "repeat": 2, "all_pass": true},
+    {"catchup": 1, "repeat": 1, "all_pass": true},
+    {"catchup": 1, "repeat": 2, "all_pass": true}
+  ]
+}

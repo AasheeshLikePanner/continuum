@@ -422,6 +422,19 @@ queue-regime cost plus lost coalescing when a shard falls behind.
   33.3 MiB). Both `catchup=1` jobs failed only ACK p99 (1500 ms and 125 ms)
   with 0 violations and 50,000/50,000 clean ends. Compact result:
   `docs/evidence/2027-01-01-encoder-unroll/ci-50k-1e35cc0.json`.
+- Local gVisor scaling curve (non-epoll goroutine loadgen, 15 s window,
+  0 upgrades, 128 B DATA at 1 Hz): 1,000 and 2,000 connections pass all gates
+  with GOMAXPROCS 2 (ACK p99 15 ms and 30 ms, total run ~20 s). 5,000 fails
+  only ACK p99 (3000 ms), 0 violations, 5000/5000 clean ends. 10,000 fails
+  delivery/rate gates, missed_schedules=7760, ACK p99 10 s. 50,000 establishes
+  in ~35 s with 0 violations but its measure-window request times out because
+  the goroutine loadgen is CPU-starved. Evidence:
+  `docs/evidence/2027-01-01-local-scaling/scale.txt`. Not a 1M result.
+- CI run 53120479826 (`39aac61`, docs push): 3 of 4 50K jobs passed all
+  gates; the remaining `catchup=0` repeat 1 failed only ACK p99 (125 ms) with
+  0 violations, 50,000/50,000 clean ends, 99,782 combined DATA/s, RSS 39.7
+  MiB. Compact result:
+  `docs/evidence/2027-01-01-local-scaling/ci-50k-39aac61.json`.
 
 ## Research notes (2026-12-16)
 

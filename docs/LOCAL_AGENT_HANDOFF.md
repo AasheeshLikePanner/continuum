@@ -1,8 +1,31 @@
-# Continuum — local agent handoff (updated 2026-12-31)
+# Continuum — local agent handoff (updated 2027-01-01)
 
 ## Current checkpoint and evidence (read this first)
 
 **1M canonical acceptance has not passed.** This release consolidates the verified local source atop the existing main history without relaxing any gate. It does not claim migration of TCP connections between physical machines; the tested mechanism is live process replacement on the same Linux server.
+
+### 2027-01-01 update
+
+- Remote `main` was fast-forwarded (no force push) from `499e1e6` to
+  `db71cee`, the tested branch head, after confirming remote main had not
+  changed.
+- 4-way unrolled the deterministic DATA encoder in
+  `internal/clientproto.AppendDataFrame` and
+  `internal/protocol.AppendDataFrame` (four independent splitmix64 states per
+  iteration; wire bytes and digest unchanged). Component medians, 128-byte
+  DATA, 0 allocs/op: verifier encode 343.6 -> 289.0 ns/op; server encode
+  342.8 -> 306.6 ns/op. Unrolling the payload checker was slower (258.9 vs
+  ~246 ns/op) and was reverted. Evidence in
+  `docs/evidence/2027-01-01-encoder-unroll/bench.txt`.
+- Local 1,000-connection, 15 s, 0-upgrade non-epoll bench passed all gates in
+  this gVisor sandbox (ACK p99 15 ms, 0 close errors, exact end-to-end DATA
+  counts). The epoll verifier and migrations still cannot run on gVisor
+  (SO_COOKIE unsupported; migration peer credentials rejected).
+- CI run 53040262080 on `db71cee`: 1 of 4 50K jobs passed all gates
+  (`catchup=1` repeat 1: 10 upgrades, 0 violations, ACK p99 90 ms). The other
+  three failed only ACK p99 plus in-window delivery/rate gates caused by
+  shared-runner stalls (ACK p99 3000 ms bucket). No protocol errors and
+  50,000/50,000 clean ends in every job.
 
 ### 2026-12-31 update
 

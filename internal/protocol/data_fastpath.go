@@ -43,7 +43,43 @@ func AppendDataFrame(dst []byte, sessionID, seq uint64, dir uint8, n int, d uint
 	// before moving on. CRC32C still covers the complete payload.
 	d = (d ^ seq) * fnvPrime
 	x := sessionID ^ (uint64(dir) << 56) ^ (seq * 0x9e3779b97f4a7c15)
-	for i := range p {
+	i := 0
+	for ; i+4 <= len(p); i += 4 {
+		x0 := x + 0x9e3779b97f4a7c15
+		x1 := x0 + 0x9e3779b97f4a7c15
+		x2 := x1 + 0x9e3779b97f4a7c15
+		x3 := x2 + 0x9e3779b97f4a7c15
+		x = x3
+		z0 := x0
+		z1 := x1
+		z2 := x2
+		z3 := x3
+		z0 = (z0 ^ (z0 >> 30)) * 0xbf58476d1ce4e5b9
+		z1 = (z1 ^ (z1 >> 30)) * 0xbf58476d1ce4e5b9
+		z2 = (z2 ^ (z2 >> 30)) * 0xbf58476d1ce4e5b9
+		z3 = (z3 ^ (z3 >> 30)) * 0xbf58476d1ce4e5b9
+		z0 = (z0 ^ (z0 >> 27)) * 0x94d049bb133111eb
+		z1 = (z1 ^ (z1 >> 27)) * 0x94d049bb133111eb
+		z2 = (z2 ^ (z2 >> 27)) * 0x94d049bb133111eb
+		z3 = (z3 ^ (z3 >> 27)) * 0x94d049bb133111eb
+		z0 ^= z0 >> 31
+		z1 ^= z1 >> 31
+		z2 ^= z2 >> 31
+		z3 ^= z3 >> 31
+		c0 := byte(z0 >> 24)
+		c1 := byte(z1 >> 24)
+		c2 := byte(z2 >> 24)
+		c3 := byte(z3 >> 24)
+		p[i] = c0
+		p[i+1] = c1
+		p[i+2] = c2
+		p[i+3] = c3
+		d = (d ^ uint64(c0)) * fnvPrime
+		d = (d ^ uint64(c1)) * fnvPrime
+		d = (d ^ uint64(c2)) * fnvPrime
+		d = (d ^ uint64(c3)) * fnvPrime
+	}
+	for ; i < len(p); i++ {
 		x += 0x9e3779b97f4a7c15
 		z := x
 		z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9

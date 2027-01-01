@@ -395,6 +395,28 @@ queue-regime cost plus lost coalescing when a shard falls behind.
   mismatch`), with only 2 vCPUs and 4 GiB RAM. 50K, 250K, 500K and canonical
   1M runs are not possible here; no canonical result is claimed.
 
+## 2027-01-01 encoder unroll and main fast-forward
+
+- Remote `main` fast-forwarded (no force push) from `499e1e6` to `db71cee`
+  after confirming it had not changed.
+- 4-way unroll of the deterministic DATA byte generator in
+  `internal/clientproto.AppendDataFrame` and `internal/protocol.AppendDataFrame`
+  (four independent splitmix64 states per loop iteration; digest folded in wire
+  order; byte-for-byte equivalent). 128-byte DATA component medians, 0 allocs/op:
+  verifier encode 343.6 -> 289.0 ns/op (~16%), server encode 342.8 -> 306.6
+  ns/op (~11%). Unrolling `CheckPayloadAndDigest` was slower (258.9 vs ~246
+  ns/op median) and was reverted. Evidence:
+  `docs/evidence/2027-01-01-encoder-unroll/bench.txt`.
+- Local 1,000-connection, 15 s, 0-upgrade, non-epoll bench passed all gates on
+  the gVisor sandbox (ACK p99 15 ms, 0 close errors, exact end-to-end DATA
+  counts, 37.6 MiB server RSS). Not a 1M or migration result; the epoll
+  verifier cannot adopt sockets on gVisor because SO_COOKIE is unsupported.
+- CI run 53040262080 (`db71cee`): 1 of 4 50K jobs passed all gates (`catchup=1`
+  repeat 1: 10 upgrades, 0 violations, ACK p99 90 ms, 99,986 combined DATA/s);
+  the other three failed ACK p99 (3000 ms bucket) and the related in-window
+  delivery/rate gates under shared-runner stalls, with 0 violations and
+  50,000/50,000 clean ends in every job.
+
 ## Research notes (2026-12-16)
 
 - LWN, "io_uring: multishot recv" — https://lwn.net/Articles/899498/ —

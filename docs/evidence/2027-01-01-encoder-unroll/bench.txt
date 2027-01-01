@@ -1,0 +1,38 @@
+2027-01-01: 4-way unrolled deterministic DATA encoder
+
+Host: gVisor sandbox, 2 vCPUs (AMD EPYC 7313), 4 GiB RAM, Go 1.25.0 linux/amd64.
+Payload: 128 bytes. All results 0 B/op, 0 allocs/op.
+
+Change kept: internal/clientproto.AppendDataFrame and
+internal/protocol.AppendDataFrame compute four independent splitmix64 states per
+iteration (x advances by a fixed constant), then fold the bytes into the FNV
+digest in wire order. Wire bytes and digest are unchanged; equivalence tests
+pass.
+
+Change reverted: unrolling CheckPayloadAndDigest made the checker slower, so
+both packages keep the original single-byte loop for payload validation.
+
+BenchmarkVerifierDataFrame128/fused (internal/clientproto)
+before (5 runs): 343.6, 405.4, 339.6, 390.9, 340.9 ns/op -> median 343.6
+after  (5 runs): 316.9, 281.3, 301.2, 282.8, 289.0 ns/op -> median 289.0
+(~16% lower median; component cost only)
+
+BenchmarkFusedDataFrame128/fused (internal/protocol)
+before (3 runs): 338.0, 342.8, 362.4 ns/op -> median 342.8
+after  (5 runs): 318.9, 353.0, 306.6, 296.5, 288.1 ns/op -> median 306.6
+(~11% lower median; component cost only)
+
+BenchmarkVerifierCheckPayload128/fused (internal/clientproto)
+4-way unroll attempt (5 runs): 260.0, 259.0, 254.7, 258.9, 251.0 -> median 258.9
+reverted checker (5 runs): 246.7, 255.3, 246.3, 229.1, 227.0 -> median 246.3
+
+Local end-to-end sanity run (same gVisor sandbox, not acceptance):
+bench -conns 1000 -rate 1 -payload 128 -duration 15s -warmup 3s
+-defer-traffic -upgrades 0 -reactors 1 -server-procs 1 -loadgen-procs 1
+(non-epoll goroutine loadgen; the epoll verifier cannot adopt sockets on gVisor
+because SO_COOKIE is unsupported there).
+All gates passed: 1000 established, client sent 1001/s, ACK 1001/s, server
+delivery 999/s, client DATA 18126/18126, server DATA 18147/18147, ACK p99
+15.00 ms, server RSS 37.6 MiB, FD peak 1013, 0 close errors, 1000/1000
+graceful drains. Manual upgrades were 0 because gVisor rejects migration peer
+credentials.

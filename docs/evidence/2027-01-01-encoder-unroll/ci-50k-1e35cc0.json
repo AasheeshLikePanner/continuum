@@ -1,0 +1,11 @@
+{
+  "workflow_run": "53120001159",
+  "commit": "1e35cc0",
+  "note": "50K diagnostic on shared 4-vCPU GitHub runner, 90s measured, 10 live upgrades, not 1M acceptance",
+  "jobs": [
+    {"catchup": 0, "repeat": 1, "all_pass": true, "upgrades": 10, "rate": 100007, "min_retention_pct": 99.96, "server_rss_mib": 33.9, "ack_p99_ms": 3, "violations": 0, "clean_ends": 50000, "established": 50000, "failed_gates": []},
+    {"catchup": 0, "repeat": 2, "all_pass": true, "upgrades": 10, "rate": 99967, "min_retention_pct": 100.01, "server_rss_mib": 33.3, "ack_p99_ms": 3, "violations": 0, "clean_ends": 50000, "established": 50000, "failed_gates": []},
+    {"catchup": 1, "repeat": 1, "all_pass": false, "upgrades": 10, "rate": 100000, "min_retention_pct": 95.40, "server_rss_mib": 37.5, "ack_p99_ms": 1500, "violations": 0, "clean_ends": 50000, "established": 50000, "failed_gates": ["ACK p99"]},
+    {"catchup": 1, "repeat": 2, "all_pass": false, "upgrades": 10, "rate": 100018, "min_retention_pct": 99.93, "server_rss_mib": 37.3, "ack_p99_ms": 125, "violations": 0, "clean_ends": 50000, "established": 50000, "failed_gates": ["ACK p99"]}
+  ]
+}

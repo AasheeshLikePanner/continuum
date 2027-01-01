@@ -21,6 +21,12 @@
   this gVisor sandbox (ACK p99 15 ms, 0 close errors, exact end-to-end DATA
   counts). The epoll verifier and migrations still cannot run on gVisor
   (SO_COOKIE unsupported; migration peer credentials rejected).
+- CI run 53120001159 on `1e35cc0` (with the encoder unroll): both
+  `catchup=0` 50K jobs passed all gates (10 upgrades, 0 violations, ACK p99
+  3 ms, 100,007 and 99,967 combined DATA/s, server RSS 33.9 and 33.3 MiB,
+  50,000/50,000 clean ends). Both `catchup=1` jobs failed only ACK p99
+  (1500 ms and 125 ms), also with 0 violations and 50,000/50,000 clean ends.
+  Evidence in `docs/evidence/2027-01-01-encoder-unroll/ci-50k-1e35cc0.json`.
 - CI run 53040262080 on `db71cee`: 1 of 4 50K jobs passed all gates
   (`catchup=1` repeat 1: 10 upgrades, 0 violations, ACK p99 90 ms). The other
   three failed only ACK p99 plus in-window delivery/rate gates caused by

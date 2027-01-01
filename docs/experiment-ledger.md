@@ -416,6 +416,12 @@ queue-regime cost plus lost coalescing when a shard falls behind.
   the other three failed ACK p99 (3000 ms bucket) and the related in-window
   delivery/rate gates under shared-runner stalls, with 0 violations and
   50,000/50,000 clean ends in every job.
+- CI run 53120001159 (`1e35cc0`, with the encoder unroll): both `catchup=0`
+  50K jobs passed all gates (10 upgrades, 0 violations, 50,000/50,000 clean
+  ends, ACK p99 3 ms, 100,007 and 99,967 combined DATA/s, server RSS 33.9 and
+  33.3 MiB). Both `catchup=1` jobs failed only ACK p99 (1500 ms and 125 ms)
+  with 0 violations and 50,000/50,000 clean ends. Compact result:
+  `docs/evidence/2027-01-01-encoder-unroll/ci-50k-1e35cc0.json`.
 
 ## Research notes (2026-12-16)
 
